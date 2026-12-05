@@ -92,7 +92,7 @@ class Spotify(AppSource):
             if dash.signed_in() and not dash.closing.is_set():
                 at = time.time()
                 dash.write_private(dash.FRESH, {"at": at, "kinds": kinds})
-        cached = [r for r in dash.find_rows("--library") if r[1] not in kinds]
+        cached = [r for r in dash.cached_library() if r[1] not in kinds]
         self.library = cached + [row for rows in kinds.values() for row in rows]
         self.loaded_at = time.time()
         return self.library
@@ -109,7 +109,7 @@ class Spotify(AppSource):
 
     def search(self, query):
         if self.api:
-            return dash.find_rows("--search", query)
+            return dash.search_rows(query)
         words = query.lower()
         return [r for r in self.history if words in f"{r[2]} {r[3]}".lower()]
 

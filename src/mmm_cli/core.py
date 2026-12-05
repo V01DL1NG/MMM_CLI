@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import threading
@@ -237,18 +238,81 @@ def like(liked: bool) -> tuple[int, str, str]:
     return run(*SPOTIFY_PLAYER, "like", *([] if liked else ["--unlike"]), timeout=15)
 
 
-def parse_rows(text: str) -> list[tuple[str, str, str, str]]:
-    """URI, kind, name, detail — as sp-find.sh prints them."""
+ID = re.compile(r"[A-Za-z0-9]+")
+
+
+def item_row(item: object, kind: str, detail: object = "") -> tuple | None:
+    """A row from Spotify's JSON; None when it has no usable id."""
+    if not isinstance(item, dict) or not ID.fullmatch(str(item.get("id") or "")):
+        return None
+    return f"spotify:{kind}:{item['id']}", kind, clean(item.get("name")), clean(detail)
+
+
+def who(item: dict) -> str:
+    return ", ".join(str(a.get("name") or "") for a in item.get("artists") or []
+                     if isinstance(a, dict))
+
+
+def owner(item: dict) -> str:
+    return (item.get("owner") or [""])[0]
+
+
+def rows_of(items: object, kind: str, detail) -> list:
+    """Rows for a list, or for the values of a dictionary; bad items are left out."""
+    if isinstance(items, dict):
+        items = list(items.values())
     rows = []
-    for line in text.split("\n"):
-        parts = line.split("\t")
-        if len(parts) == 4:
-            rows.append(tuple(clean(p) for p in parts))
+    for item in items if isinstance(items, list) else []:
+        try:
+            row = item_row(item, kind, detail(item))
+        except (AttributeError, TypeError, KeyError, IndexError):
+            continue
+        if row:
+            rows.append(row)
     return rows
 
 
-def find_rows(*args: str) -> list[tuple[str, str, str, str]]:
-    return parse_rows(run("bash", str(HERE / "sh/sp-find.sh"), *args)[1])
+# spotify_player's cache files: kind, detail
+CACHED = (("SavedTracks", "track", who), ("SavedAlbums", "album", who),
+          ("Playlists", "playlist", owner), ("FollowedArtists", "artist", lambda _: ""),
+          ("SavedShows", "show", lambda _: ""))
+
+
+def cached_library() -> list[tuple[str, str, str, str]]:
+    """The library as spotify_player last saved it, without the network."""
+    rows = []
+    for name, kind, detail in CACHED:
+        try:
+            data = json.loads((CACHE / f"{name}_cache.json").read_text())
+        except (OSError, ValueError):
+            continue
+        if kind == "playlist" and isinstance(data, list):  # folders are mixed in
+            data = [i.get("Playlist") for i in data if isinstance(i, dict)]
+        rows += rows_of(data, kind, detail)
+    return rows
+
+
+def search_rows(query: str) -> list[tuple[str, str, str, str]]:
+    """A search of all of Spotify; a row without a URI is a message."""
+    if not query.strip():
+        return [message("type something first")]
+    if not shutil.which("spotify_player"):
+        return [message("search needs spotify_player: brew install spotify_player")]
+    if not signed_in():
+        return [message("sign in first: run: spotify_player authenticate")]
+    code, out, _ = run(*SPOTIFY_PLAYER, "search", "--", query)
+    try:
+        data = json.loads(out) if code == 0 else None
+        rows = (rows_of(data.get("tracks"), "track", who)
+                + rows_of(data.get("artists"), "artist", lambda _: "")
+                + rows_of(data.get("albums"), "album", who)
+                + rows_of(data.get("playlists"), "playlist", owner)
+                + rows_of(data.get("shows"), "show", lambda _: "")
+                + rows_of(data.get("episodes"), "episode",
+                          lambda e: (e.get("show") or {}).get("name")))
+    except (ValueError, AttributeError):
+        return [message("the search failed; try again")]
+    return rows or [message("nothing found")]
 
 
 def signed_in() -> bool:

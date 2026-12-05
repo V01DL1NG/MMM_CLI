@@ -20,9 +20,6 @@ def check(name, ok):
     print(f"  {'✓' if ok else '✗'} {name}")
 
 
-rows = dash.parse_rows("spotify:track:a\ttrack\tNa\x1bme\tWho\nbroken line")
-check("rows: control characters and bad lines are dropped",
-      rows == [("spotify:track:a", "track", "Na me", "Who")])
 check("a bad id from Spotify is not playable",
       dash.track_row({"id": "a;rm", "name": "x"}) is None)
 state = dash.parse_state("playing\nSong\nBand\nRec\n65,4\n200000\n40\ntrue\nfalse\nspotify:track:abc")
@@ -94,6 +91,35 @@ mine = [("spotify:playlist:a", "playlist", "A", "me"), ("spotify:playlist:b", "p
 check("only your own playlists are offered", dash.own_playlists(mine) == mine[:2])
 
 
+
+import json
+
+cache = Path(scratch.name) / "spotify"
+cache.mkdir()
+dash.CACHE = cache
+(cache / "SavedTracks_cache.json").write_text(json.dumps(
+    {"k": {"id": "t1", "name": "So\x1bng", "artists": [{"name": "A"}, {"name": "B"}]},
+     "x": {"id": "$(id)", "name": "bad"}, "y": "not an item"}))
+(cache / "Playlists_cache.json").write_text(json.dumps(
+    [{"Folder": {}}, {"Playlist": {"id": "p1", "name": "Mix", "owner": ["me", "id"]}}]))
+(cache / "SavedAlbums_cache.json").write_text("not json")
+check("the cached library is read, cleaned and checked, without jq",
+      dash.cached_library() == [("spotify:track:t1", "track", "So ng", "A, B"),
+                                ("spotify:playlist:p1", "playlist", "Mix", "me")])
+dash.shutil.which = lambda name: None
+check("without spotify_player the search says what to install",
+      "brew install spotify_player" in dash.search_rows("x")[0][2])
+dash.shutil.which = lambda name: "/x"
+dash.signed_in = lambda: True
+asked = []
+dash.run = lambda *c, **k: (asked.append(c), (0, json.dumps(
+    {"tracks": [{"id": "t2", "name": "N", "artists": []}],
+     "episodes": [{"id": "e1", "name": "E", "show": {"name": "S"}}]}), ""))[1]
+check("a search is read, and the query is never an option",
+      [r[0] for r in dash.search_rows("-x")] == ["spotify:track:t2", "spotify:episode:e1"]
+      and asked[0][-2:] == ("--", "-x"))
+dash.run = lambda *c, **k: (0, "[]", "")
+check("an odd answer is a message", dash.search_rows("x")[0][0] == "")
 
 base, local = Path(scratch.name) / "config.toml", Path(scratch.name) / "local.toml"
 check("without files the defaults are careful",

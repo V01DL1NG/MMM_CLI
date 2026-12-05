@@ -2,7 +2,7 @@
 # sp.sh — control the Spotify app from the terminal (macOS)
 #
 # It talks to the app through AppleScript: no sign-in, no tokens, no network
-# calls of its own ("find" is separate, see sp-find.sh). It never starts Spotify,
+# calls of its own. It never starts Spotify,
 # except with "sp open".
 # Bash 3.2 is enough.
 set -uo pipefail
@@ -21,7 +21,6 @@ Usage: sp [command]
   repeat [on|off]        switch repeat
   link                   print a link to the current track
   open                   open the Spotify app
-  find [words]           search your library or all of Spotify, then play
   viz                    open spotify_player with its audio visualizer on
   help                   this text
 TXT
@@ -164,8 +163,6 @@ seek() { # <time>
 
 cmd="${1:-status}"
 [ $# -eq 0 ] || shift
-# its own script: unlike the rest, it can use spotify_player and the network
-[ "$cmd" != find ] || exec bash "$(dirname "$0")/sp-find.sh" "$@"
 if [ "$cmd" = viz ]; then
   [ $# -eq 0 ] || die "viz takes no arguments"
   command -v spotify_player >/dev/null 2>&1 || die "viz needs spotify_player (brew install spotify_player)"
