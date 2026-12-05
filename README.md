@@ -68,7 +68,7 @@ used last.
 
 | Where | Keys |
 |---|---|
-| anywhere | `space` pause, `n`/`b` skip, `s` shuffle, `r` repeat, `/` search, `a` actions, `o` source, `1` `2` `3` panel, `q` quit |
+| anywhere | `space` pause, `n`/`b` skip, `s` shuffle, `r` repeat, `/` search, `a` actions, `o` source, `1` `2` `3` panel, `?` all keys, `q` quit |
 | now playing | hold `←→` to seek, `↑↓` for volume |
 | a track | `l` like or unlike what plays, `p` add to a playlist, `x` remove from the open one |
 | Playlists | `c` new private playlist |

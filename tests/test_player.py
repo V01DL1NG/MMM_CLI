@@ -170,6 +170,13 @@ async def interface():
         await press("enter")
         check("Enter plays", a.done == [("play", "A:found")])
         a.done.clear()
+        await press("question_mark")
+        opened = isinstance(player.screen, app.Keys)
+        await press("space", "n")
+        check("? shows the keys, and nothing is sent from under them",
+              opened and isinstance(player.screen, app.Keys) and not a.done)
+        await press("escape")
+        check("Esc closes them", not isinstance(player.screen, app.Keys))
         await press("1")
         for _ in range(10):
             await pilot.press("right")

@@ -115,6 +115,29 @@ class Ask(ModalScreen):
             self.dismiss("")
 
 
+class Keys(ModalScreen):
+    """All keys on one card; ? or Esc closes it."""
+
+    def compose(self) -> ComposeResult:
+        text = Text()
+        for left, right in KEY_HELP:
+            for (key, what), width in ((left, 11), (right, 0)):
+                text.append(f"{key:<7}", style=f"bold {C['accent2']}")
+                text.append(f"{what:<{width}}  ")
+            text.append("\n")
+        text.append("Esc or ? closes", style=C["muted"])
+        yield Static(text, id="keys")
+
+    def on_mount(self) -> None:
+        self.query_one("#keys").border_title = "keys"
+
+    def on_key(self, event) -> None:
+        event.stop()
+        event.prevent_default()
+        if event.key == "escape" or event.character in ("?", "q"):
+            self.dismiss(None)
+
+
 class Now(Static, can_focus=True):
     """What plays. With the focus, held arrows seek and change the volume."""
 
@@ -181,7 +204,15 @@ class View:
 
 
 STEP = {"seek": 2, "vol": 2}  # per press; a held key repeats it
-KEYS = "space ⏯  n/b skip  s shuffle  r repeat  / search  a ⋯  o source  1 2 3 panel  q quit"
+KEYS = "space ⏯  / search  a ⋯  o source  ? keys  q quit"  # fits 60 columns
+KEY_HELP = ((("space", "pause"), ("n b", "skip")),
+            (("s", "shuffle"), ("r", "repeat")),
+            (("/", "search"), ("a", "actions")),
+            (("o", "source"), ("1 2 3", "panel")),
+            (("l", "like"), ("p", "add to playlist")),
+            (("x", "remove"), ("c", "new playlist")),
+            (("← →", "seek"), ("↑ ↓", "volume")),
+            (("Esc", "back"), ("q", "quit")))
 
 
 class Player(App):
@@ -204,6 +235,9 @@ class Player(App):
     #ask {{ width: 60%; border: round {C['accent']}; background: {C['panel']}; }}
     Menu {{ align: center middle; background: {C['bg']} 60%; }}
     #menu {{ width: 60%; height: auto; max-height: 70%; border: round {C['accent']}; }}
+    Keys {{ align: center middle; background: {C['bg']} 60%; }}
+    #keys {{ width: 46; max-width: 100%; height: auto; max-height: 100%; padding: 0 1;
+      border: round {C['accent']}; background: {C['panel']}; }}
     """
 
     def __init__(self, available: list[Source]) -> None:
@@ -314,7 +348,7 @@ class Player(App):
             self.call_from_thread(self.switch_to_playing, best)
 
     def switch_to_playing(self, number: int) -> None:
-        if not self.touched and not isinstance(self.screen, (Menu, Ask)):
+        if not self.touched and not isinstance(self.screen, (Menu, Ask, Keys)):
             self.index = number
             self.show_source()
 
@@ -402,9 +436,10 @@ class Player(App):
                           for n, x in enumerate(self.available))
         focus = self.focused.id if self.focused else ""
         new = "  c new playlist" if self.on_playlists() else ""
-        hint = {"now": "←→ seek  ↑↓ volume  Enter pause  l ♥  p add to playlist",
+        hint = {"now": "←→ seek  ↑↓ volume  Enter pause  l ♥  p add",
                 "sections": "↑↓ section  → or Enter to the list" + new,
-                "rows": "Enter play/open  l ♥ playing  p add to playlist  x remove  Esc back" + new,
+                "rows": ("Enter open  Esc back" + new if new else
+                         "Enter play  l ♥  p add  x remove  Esc back"),
                 "search": "type, Enter to search  Esc cancel"}.get(focus, "")
         self.query_one("#foot", Static).update(Text(f"{hint}\n{KEYS}"))
         if not s:
@@ -510,7 +545,7 @@ class Player(App):
 
     def on_key(self, event) -> None:
         self.touched = True
-        if isinstance(self.screen, (Menu, Ask)):
+        if isinstance(self.screen, (Menu, Ask, Keys)):
             return
         if self.handle(event.key, event.character):
             event.stop()
@@ -527,6 +562,9 @@ class Player(App):
             self.remember()
             dash.stop_commands()
             self.exit()
+            return True
+        if char == "?":
+            self.push_screen(Keys())
             return True
         if not self.available:
             return False
