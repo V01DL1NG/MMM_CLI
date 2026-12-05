@@ -1,0 +1,44 @@
+"""The mmm command."""
+from __future__ import annotations
+
+import argparse
+import shutil
+
+from . import __version__
+from .config import files, read_config
+
+
+def doctor() -> int:
+    """What is set and what is found. It reads only, and starts nothing."""
+    problems: list = []
+    conf = read_config(problems=problems)
+    print(f"mmm {__version__}")
+    for path in files():
+        print(f"  config  {path}{'' if path.is_file() else '  (not there)'}")
+    for key, value in conf.items():
+        print(f"  {key:<9} {value}")
+    from .music import Music
+    from .spotify import Spotify
+    for source in (Spotify(api=False), Music()):
+        print(f"  {source.label} app: {'installed' if source.installed() else 'not installed'}")
+    for tool, needed in (("spotify_player", conf["spotify"] == "api"),
+                         ("nowplaying-cli", conf["browser"] == "nowplaying")):
+        found = shutil.which(tool)
+        print(f"  {tool}: {'found' if found else 'not found'}")
+        if needed and not found:
+            problems.append(f"{tool} is needed by this configuration")
+    for problem in problems:
+        print(f"  ! {problem}")
+    return 1 if problems else 0
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(prog="mmm", description="Multimedia manager for the terminal.")
+    parser.add_argument("command", nargs="?", choices=["doctor"])
+    parser.add_argument("--version", action="version", version=f"mmm {__version__}")
+    args = parser.parse_args()
+    if args.command == "doctor":
+        raise SystemExit(doctor())
+    from .app import Player, sources  # Textual is loaded only for the screen
+
+    Player(sources(read_config())).run()

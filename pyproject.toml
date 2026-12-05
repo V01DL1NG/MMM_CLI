@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mmm-cli"
+dynamic = ["version"]
+description = "Multimedia manager for the terminal (macOS)"
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = ["textual==8.2.8"]
+
+[project.scripts]
+mmm = "mmm_cli.cli:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "mmm_cli.__version__" }
+
+[tool.setuptools.package-data]
+mmm_cli = ["sh/*.sh", "colours.conf"]

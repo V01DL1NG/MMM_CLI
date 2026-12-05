@@ -1,0 +1,751 @@
+"""The dashboard: one source at a time, in three panels: now playing, the
+sections of the library, and a list. 1 2 3 moves between them."""
+from __future__ import annotations
+
+import json
+import random
+import re
+import shutil
+import time
+from pathlib import Path
+
+from rich.text import Text
+from textual import work
+from textual.app import App, ComposeResult
+from textual.containers import Horizontal, Vertical
+from textual.markup import escape
+from textual.screen import ModalScreen
+from textual.widgets import Input, Static
+from textual.widgets.option_list import Option
+
+from . import core as dash
+from .base import Source
+from .browser import Browser
+from .config import read_config
+from .music import ID as MUSIC_ID, Music
+from .spotify import Spotify
+
+C = dash.C
+SESSION = Path.home() / ".cache/mmm/session.json"  # where you left off
+
+
+def read_session() -> dict:
+    """The saved place, checked: it is a file anyone could have edited."""
+    try:
+        data = json.loads(SESSION.read_text())
+        views = {}
+        for name, view in data["views"].items():
+            views[str(name)] = {
+                "section": str(view["section"]), "query": dash.clean(view["query"])[:200],
+                "row": str(view["row"]),
+                "inside": [(str(item), dash.clean(label)) for item, label in view["inside"]
+                           if dash.URI.fullmatch(str(item)) or MUSIC_ID.fullmatch(str(item))]}
+        return {"source": str(data["source"]), "views": views}
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        return {"source": "", "views": {}}
+
+
+def sources(conf: dict) -> list[Source]:
+    """Only what is allowed is made, so the rest is never asked anything."""
+    out: list[Source] = []
+    if conf["spotify"] in ("applescript", "api"):
+        api = conf["spotify"] == "api"
+        spotify = Spotify(api=api and bool(shutil.which("spotify_player")))
+        if api and not spotify.api:
+            spotify.notice = "spotify_player is not installed: no search or library"
+        out.append(spotify)
+    if conf["music"] == "applescript":
+        out.append(Music())
+    if conf["browser"] == "nowplaying":
+        out.append(Browser())
+    for source in out:  # anything but "on" does not start an app
+        source.autostart = conf["autostart"] == "on"
+    return out
+
+
+class Menu(ModalScreen):
+    """The ⋯ menu and other short lists; gives back the chosen row, or None."""
+
+    def __init__(self, title: str, rows: list) -> None:
+        super().__init__()
+        self.title_shown, self.choices = title, rows
+
+    def compose(self) -> ComposeResult:
+        yield dash.Rows(id="menu")
+
+    def on_mount(self) -> None:
+        box = self.query_one(dash.Rows)
+        box.border_title = escape(self.title_shown)
+        box.show(self.choices)
+        box.focus()
+
+    def on_option_list_option_selected(self, event) -> None:
+        event.stop()
+        self.dismiss(self.query_one(dash.Rows).current())
+
+    def on_key(self, event) -> None:
+        if event.key in ("escape", "backspace") or event.character == "a":
+            event.stop()
+            event.prevent_default()
+            self.dismiss(None)
+
+
+class Ask(ModalScreen):
+    """One line of text; gives it back, or "" on Esc."""
+
+    def __init__(self, title: str) -> None:
+        super().__init__()
+        self.title_shown = title
+
+    def compose(self) -> ComposeResult:
+        yield Input(id="ask", max_length=100)
+
+    def on_mount(self) -> None:
+        box = self.query_one(Input)
+        box.border_title = self.title_shown
+        box.focus()
+
+    def on_input_submitted(self, event) -> None:
+        event.stop()
+        self.dismiss(event.value.strip())
+
+    def on_key(self, event) -> None:
+        if event.key == "escape":
+            event.stop()
+            self.dismiss("")
+
+
+class Now(Static, can_focus=True):
+    """What plays. With the focus, held arrows seek and change the volume."""
+
+    def on_click(self, event) -> None:
+        self.focus()
+        if event.y <= 1 and event.x >= self.size.width - 6:  # the ⋯ in the corner
+            self.app.show_actions()
+
+
+class Library(dash.Rows):
+    """The list, with a mark on what plays and on liked songs."""
+
+    playing = ""
+    liked: frozenset = frozenset()
+    kinds = False
+
+    def show(self, rows: list, kinds: bool = False) -> None:
+        self.kinds = kinds
+        super().show(rows, kinds)
+        for index, row in enumerate(rows):
+            self.mark_row(index, row)
+
+    def mark_row(self, index: int, row) -> None:
+        item, kind, name, detail = row
+        line = Text(no_wrap=True, overflow="ellipsis")
+        if item and item == self.playing:
+            line.append("▶ ", style=C["accent"])
+        elif item in self.liked:
+            line.append("♥ ", style=C["accent"])
+        else:
+            line.append("♫ " if kind in ("playlist", "album") else "  ", style=C["muted"])
+        if self.kinds and item:
+            line.append(f"{kind:<9}", style=C["accent"])
+        line.append(name, style=f"bold {C['text']}" if item else C["muted"])
+        if detail:
+            line.append(f" · {detail}", style=C["muted"])
+        if kind in dash.OPENABLE:
+            line.append("  ›", style=C["muted"])
+        self.replace_option_prompt_at_index(index, line)
+
+    def mark(self, playing: str, liked: frozenset) -> None:
+        if (playing, liked) != (self.playing, self.liked):
+            self.playing, self.liked = playing, liked
+            for index, row in enumerate(self.rows):
+                self.mark_row(index, row)
+
+
+class View:
+    """Where one source was left; nothing here is shared between sources."""
+
+    def __init__(self) -> None:
+        self.state: dict | None = None
+        self.reason = "Looking…"
+        self.section = 0
+        self.query = ""
+        self.inside: list = []  # the opened playlists, albums or artists: (id, name)
+        self.rows: list = []
+        self.polling = False
+        self.request = 0  # a late answer to an older one is dropped
+        self.queue: list = []  # the list a lone track was played from
+        self.queued = 0
+        self.row = ""  # to highlight again, once its list has loaded
+        self.wanted: dict = {}  # seek and volume not yet confirmed: value, until
+
+
+STEP = {"seek": 2, "vol": 2}  # per press; a held key repeats it
+KEYS = "space ⏯  n/b skip  s shuffle  r repeat  / search  a ⋯  o source  1 2 3 panel  q quit"
+
+
+class Player(App):
+    ENABLE_COMMAND_PALETTE = False
+    CSS = f"""
+    Screen {{ background: {C['bg']}; color: {C['text']}; }}
+    Now, #sections, #rows {{ border: round {C['deco']}; padding: 0 1; background: {C['bg']}; }}
+    Now:focus, #sections:focus, #main:focus-within #rows {{ border: round {C['accent2']};
+      background-tint: transparent; }}
+    Now {{ height: 6; }}
+    #body {{ height: 1fr; }}
+    #sections {{ width: 20; height: 1fr; }}
+    #rows {{ height: 1fr; }}
+    #search {{ display: none; border: round {C['accent']}; background: {C['panel']}; }}
+    OptionList > .option-list--option-highlighted {{ background: {C['line']}; color: {C['text']}; }}
+    OptionList:focus > .option-list--option-highlighted {{ background: {C['select']};
+      color: {C['text']}; }}
+    #foot {{ height: 2; padding: 0 1; color: {C['muted']}; }}
+    Ask {{ align: center middle; background: {C['bg']} 60%; }}
+    #ask {{ width: 60%; border: round {C['accent']}; background: {C['panel']}; }}
+    Menu {{ align: center middle; background: {C['bg']} 60%; }}
+    #menu {{ width: 60%; height: auto; max-height: 70%; border: round {C['accent']}; }}
+    """
+
+    def __init__(self, available: list[Source]) -> None:
+        super().__init__()
+        self.available = available
+        self.index = 0
+        self.views = [View() for _ in available]
+        self.base = None
+        self.sending = False
+        self.unsent: dict = {}  # (source, kind): the newest value
+
+    # the player's own screen, also while a menu is over it
+    def query_one(self, *args, **kwargs):
+        return (self.base or self.screen).query_one(*args, **kwargs)
+
+    @property
+    def source(self) -> Source:
+        return self.available[self.index]
+
+    @property
+    def at(self) -> View:
+        return self.views[self.index]
+
+    def compose(self) -> ComposeResult:
+        yield Now(id="now")
+        with Horizontal(id="body"):
+            yield dash.Menu(id="sections")
+            with Vertical(id="main"):
+                yield Input(placeholder="search, then Enter", id="search")
+                yield Library(id="rows")
+        yield Static(id="foot")
+
+    def on_mount(self) -> None:
+        self.base = self.screen
+        if not self.available:
+            self.query_one(Now).update("No source is allowed. Check ~/.config/mmm/config.toml\nq quit")
+            return
+        self.restore()
+        self.show_source()
+        self.set_interval(1.0, self.poll)
+        for source in self.available:
+            if source.notice:
+                self.notify(source.notice, severity="warning", markup=False)
+
+    def restore(self) -> None:
+        session = read_session()
+        for number, source in enumerate(self.available):
+            if source.name == session["source"]:
+                self.index = number
+            saved, view = session["views"].get(source.name), self.views[number]
+            keys = [key for key, _ in source.tabs]
+            if saved and saved["section"] in keys:  # the API may be off by now
+                view.section = keys.index(saved["section"])
+                view.query, view.inside, view.row = saved["query"], saved["inside"], saved["row"]
+
+    def remember(self) -> None:
+        if not self.available:
+            return
+        row = self.highlighted()
+        if row:
+            self.at.row = row[0]
+        # sources not allowed this time keep what was saved for them
+        views = read_session()["views"]
+        for source, view in zip(self.available, self.views):
+            if source.tabs:
+                views[source.name] = {"section": source.tabs[view.section][0],
+                                      "query": view.query, "inside": view.inside, "row": view.row}
+        dash.write_private(SESSION, {"source": self.source.name, "views": views})
+
+    def show_source(self) -> None:
+        view, source = self.at, self.source
+        self.query_one("#body").display = bool(source.tabs)
+        search = self.query_one("#search", Input)
+        search.value, search.display = view.query, bool(view.query)
+        sections = self.query_one("#sections", dash.Menu)
+        sections.border_title = "2 Library"
+        sections.clear_options()
+        sections.add_options([Option(label) for _, label in source.tabs])
+        if source.tabs:
+            sections.highlighted = view.section
+            self.load()
+            self.query_one("#rows").focus()
+        else:
+            self.query_one(Now).focus()
+        self.draw()
+        self.poll()
+
+    # ── data ──────────────────────────────────────────────────────────────
+    def poll(self) -> None:
+        self.remember()  # a closed tmux popup gives no chance to save later
+        if not self.at.polling:  # only the source on screen is asked
+            self.at.polling = True
+            self.fetch_state(self.source, self.at)
+
+    @work(thread=True)
+    def fetch_state(self, source: Source, view: View) -> None:
+        try:
+            state, reason = source.state()
+        except Exception as error:  # one source failing must not end the player
+            state, reason = None, dash.clean(error)
+        self.call_from_thread(self.state_arrived, view, state, reason)
+
+    def state_arrived(self, view: View, state: dict | None, reason: str) -> None:
+        view.polling, view.state, view.reason = False, state, reason
+        if view is self.at:
+            self.draw()
+
+    def load(self) -> None:
+        """Fills the list for the current section, search or opened item."""
+        view = self.at
+        view.request += 1
+        view.rows = []
+        rows = self.query_one("#rows", dash.Rows)
+        section, label = self.source.tabs[view.section]
+        title = (view.inside[-1][1] if view.inside
+                 else f"search in {self.source.label}" if view.query else label)
+        rows.border_title = escape(f"3 {title}")
+        rows.show([dash.message("loading…")])
+        self.fetch_rows(self.source, view, view.request,
+                        view.inside[-1][0] if view.inside else "", view.query, section)
+
+    @work(thread=True)
+    def fetch_rows(self, source, view, request, inside, query, section) -> None:
+        try:
+            rows = (source.contents(inside) if inside
+                    else source.search(query) if query else source.rows(section))
+        except Exception as error:
+            rows = [dash.message(dash.clean(error))]
+        self.call_from_thread(self.rows_arrived, view, request, rows)
+
+    def rows_arrived(self, view: View, request: int, rows: list) -> None:
+        if view is self.at and view.request == request:
+            view.rows = rows
+            box = self.query_one("#rows", dash.Rows)
+            box.show(rows or [dash.message("nothing here")], kinds=bool(view.query))
+            for index, row in enumerate(rows):
+                if row[0] and row[0] == view.row:
+                    box.highlighted = index
+                    break
+
+    # ── drawing ───────────────────────────────────────────────────────────
+    def shown_state(self) -> dict | None:
+        """The state, with a seek or volume still on its way laid over it."""
+        view = self.at
+        if not view.state:
+            return None
+        state = dict(view.state)
+        for kind, key in (("seek", "position"), ("vol", "volume")):
+            if kind in view.wanted:
+                value, until = view.wanted[kind]
+                if time.monotonic() < until:
+                    state[key] = value
+                else:
+                    del view.wanted[kind]
+        return state
+
+    def draw(self) -> None:
+        if not self.available:
+            return
+        box, s = self.query_one(Now), self.shown_state()
+        self.query_one(Library).mark(s["uri"] if s else "",
+                                     frozenset(r[0] for r in self.source.liked()))
+        box.border_title = f"1 Now Playing · {self.source.label}"
+        box.border_subtitle = "⋯ a"
+        names = "  ".join(f"{'●' if n == self.index else '○'} {x.label}"
+                          for n, x in enumerate(self.available))
+        focus = self.focused.id if self.focused else ""
+        new = "  c new playlist" if self.on_playlists() else ""
+        hint = {"now": "←→ seek  ↑↓ volume  Enter pause  l ♥  p add to playlist",
+                "sections": "↑↓ section  → or Enter to the list" + new,
+                "rows": "Enter play/open  l ♥ playing  p add to playlist  x remove  Esc back" + new,
+                "search": "type, Enter to search  Esc cancel"}.get(focus, "")
+        self.query_one("#foot", Static).update(Text(f"{hint}\n{KEYS}"))
+        if not s:
+            box.update(Text(f"{self.at.reason}\n\n{names}", style=C["muted"]))
+            return
+        width = max(10, (box.content_region.width or 70) - 14)
+        done = min(width - 1, s["position"] * width // s["length"]) if s["length"] else 0
+        text = Text(no_wrap=True, overflow="ellipsis")
+        text.append("▶ " if s["playing"] else "❚❚ ", style=C["accent"])
+        text.append("♥ " if s["liked"] else "", style=C["accent"])
+        text.append(s["name"], style=f"bold {C['accent2']}")
+        text.append(f" · {s['artist']}\n", style=C["muted"])
+        text.append(f"{dash.clock(s['position'])} ", style=C["muted"])
+        text.append("━" * done, style=C["accent"])
+        text.append("●")
+        text.append("─" * (width - done - 1), style=C["deco"])
+        text.append(f" {dash.clock(s['length'])}\n", style=C["muted"])
+        if s["volume"] is not None:
+            blocks = (s["volume"] + 5) // 10
+            text.append("vol ", style=C["muted"])
+            text.append("■" * blocks, style=C["accent2"])
+            text.append("□" * (10 - blocks), style=C["deco"])
+            text.append(f" {s['volume']}%   ", style=C["muted"])
+        if s["shuffle"] is not None:
+            text.append(f"⇄ shuffle {'on' if s['shuffle'] else 'off'}   ",
+                        style=C["cursor"] if s["shuffle"] else C["muted"])
+        if s["repeat"] is not None:
+            mode = {"track": "loop", "": "off"}.get(s["repeat"], s["repeat"])
+            text.append(f"↻ repeat {mode}", style=C["cursor"] if s["repeat"] else C["muted"])
+        text.append(f"\n{names}", style=C["muted"])
+        box.update(text)
+
+    def on_descendant_focus(self) -> None:
+        if self.base and self.available:
+            self.draw()
+
+    # ── moving around ─────────────────────────────────────────────────────
+    def on_option_list_option_highlighted(self, event) -> None:
+        if event.option_list.id != "sections" or not self.available:
+            return
+        view = self.at
+        if event.option_index != view.section:
+            view.section, view.query = event.option_index, ""
+            view.inside.clear()
+            self.query_one("#search", Input).display = False
+            self.load()
+
+    def on_option_list_option_selected(self, event) -> None:
+        if event.option_list.id == "sections":
+            self.query_one("#rows").focus()
+        elif event.option_list.id == "rows":
+            self.enter()
+
+    def highlighted(self):
+        row = self.query_one("#rows", dash.Rows).current()
+        return row if row and row[0] else None
+
+    def enter(self) -> None:
+        row, view = self.highlighted(), self.at
+        if not row:
+            return
+        if row[1] in dash.OPENABLE:
+            view.inside.append((row[0], row[2]))
+            self.load()
+        else:
+            self.start(row)
+
+    def open_search(self) -> None:
+        if not self.source.tabs:
+            return
+        search = self.query_one("#search", Input)
+        search.display = True
+        search.value = ""
+        search.focus()
+
+    def on_input_submitted(self, event) -> None:
+        if event.input.id != "search":
+            return
+        view = self.at
+        view.query = event.value.strip()
+        view.inside.clear()
+        self.query_one("#search", Input).display = bool(view.query)
+        self.query_one("#rows").focus()
+        self.load()
+
+    def back(self) -> None:
+        view = self.at
+        if self.focused and self.focused.id == "search":
+            self.query_one("#search", Input).display = bool(view.query)
+        elif view.inside:
+            view.inside.pop()
+            self.load()
+        elif view.query:
+            view.query = ""
+            self.query_one("#search", Input).display = False
+            self.load()
+        self.query_one("#rows" if self.source.tabs else "#now").focus()
+
+    def next_source(self) -> None:
+        self.remember()
+        self.index = (self.index + 1) % len(self.available)
+        self.show_source()
+
+    def on_key(self, event) -> None:
+        if isinstance(self.screen, (Menu, Ask)):
+            return
+        if self.handle(event.key, event.character):
+            event.stop()
+            event.prevent_default()
+
+    def handle(self, key: str, char: str | None) -> bool:
+        focus = self.focused.id if self.focused else ""
+        if focus == "search":  # everything else is typing
+            if key == "escape":
+                self.back()
+                return True
+            return False
+        if char == "q":
+            self.remember()
+            dash.stop_commands()
+            self.exit()
+            return True
+        if not self.available:
+            return False
+        source = self.source
+        simple = {"n": "next", "b": "prev", "s": "shuffle", "r": "repeat"}
+        if key == "enter" and focus == "now" and source.closed() and source.autostart:
+            self.notify(f"starting {source.label}…", markup=False)
+            self.start_app(source)
+        elif key == "space" or (key == "enter" and focus == "now"):
+            self.send(source, "toggle", None)
+        elif char in ("n", "b") and self.step(1 if char == "n" else -1):
+            pass
+        elif char in simple:
+            self.send(source, simple[char], None)
+        elif char == "/":
+            self.open_search()
+        elif char == "a":
+            self.show_actions()
+        elif char == "l":
+            self.toggle_like()
+        elif char == "p":
+            self.add_highlighted()
+        elif char == "x":
+            self.remove_highlighted()
+        elif char == "c":
+            self.new_playlist()
+        elif char == "o":
+            self.next_source()
+        elif key in ("tab", "shift+tab"):
+            pass  # taken, so Textual does not move the focus with it
+        elif char in ("1", "2", "3"):
+            if char == "1" or source.tabs:
+                self.query_one(("#now", "#sections", "#rows")[int(char) - 1]).focus()
+        elif key == "escape":
+            self.back()
+        elif focus == "now" and key in ("left", "right", "up", "down"):
+            kind = "seek" if key in ("left", "right") else "vol"
+            self.nudge(kind, STEP[kind] if key in ("right", "up") else -STEP[kind])
+        elif focus == "sections" and key == "right":
+            self.query_one("#rows").focus()
+        elif focus == "rows" and key == "left":
+            self.query_one("#sections").focus()
+        else:
+            return False
+        return True
+
+    # ── seek and volume ───────────────────────────────────────────────────
+    def nudge(self, kind: str, by: int) -> None:
+        """Moves what is shown at once. Only the newest value is sent, as fast as
+        the source takes them, so a held key does not pile up commands."""
+        state, view = self.shown_state(), self.at
+        key = "position" if kind == "seek" else "volume"
+        if not state or state[key] is None:
+            return
+        top = max(0, state["length"] - 1) if kind == "seek" else 100
+        value = min(top, max(0, state[key] + by))
+        view.wanted[kind] = (value, time.monotonic() + 2)
+        self.draw()
+        self.unsent[(self.index, kind)] = value
+        if not self.sending:
+            self.sending = True
+            self.send_values()
+
+    @work(thread=True)
+    def send_values(self) -> None:
+        while not dash.closing.is_set():
+            item = self.call_from_thread(self.take_unsent)
+            if item is None:
+                return
+            (index, kind), value = item
+            result = self.available[index].set_value(kind, value)
+            if result[0]:
+                self.report(result)
+
+    def take_unsent(self):
+        if not self.unsent:
+            self.sending = False
+            return None
+        key = next(iter(self.unsent))
+        return key, self.unsent.pop(key)
+
+    # ── doing things ──────────────────────────────────────────────────────
+    def start(self, row) -> None:
+        view = self.at
+        inside = view.inside[-1][0] if view.inside else ""
+        # in a playlist or album the app has its own queue; elsewhere the list
+        # on screen stands in for one
+        has_queue = any(f":{kind}:" in inside for kind in ("playlist", "album"))
+        view.queue = [] if has_queue or row[1] != "track" else [
+            r for r in view.rows if r[0] and r[1] == "track"]
+        view.queued = view.queue.index(row) if row in view.queue else 0
+        self.perform("play", row, inside)
+
+    def step(self, by: int) -> bool:
+        """Next or previous in the list a lone track came from, while it plays."""
+        view = self.at
+        state, queue = view.state, view.queue
+        if not queue or not state:
+            return False
+        now = queue[view.queued]
+        if state["uri"] != now[0] and state["name"] != now[2]:
+            return False  # something else was started meanwhile
+        view.queued = (view.queued + by) % len(queue)
+        row = queue[view.queued]
+        view.state = {**state, "uri": row[0], "name": row[2]}  # for a quick second press
+        self.perform("play", row, "")
+        return True
+
+    @work(thread=True, exclusive=True, group="launch")
+    def start_app(self, source) -> None:
+        self.report(source.launch())
+
+    @work(thread=True)
+    def send(self, source: Source, command: str, value: str | None) -> None:
+        self.report(source.control(command, value))
+
+    def report(self, result: tuple, done: str = "") -> None:
+        code, _, error = result
+        if dash.closing.is_set():
+            return
+        if code:
+            self.call_from_thread(self.notify, dash.clean(error.strip()) or "that did not work",
+                                  severity="error", markup=False)
+        elif done:
+            self.call_from_thread(self.notify, done, markup=False)
+        self.call_from_thread(self.poll)
+
+    def show_actions(self) -> None:
+        source, view = self.source, self.at
+        # from the list: the highlighted row; from elsewhere: what plays
+        focus = self.focused.id if self.focused else ""
+        row = self.highlighted() if focus == "rows" else None
+        inside = view.inside[-1][0] if row and view.inside else ""
+        choices = [(key, "", label, "") for key, label in source.actions(row, inside)
+                   if key not in ("shuffle", "repeat")]
+        liked = source.liked()
+        if liked:
+            choices.append(("random", "", "Play a random liked song", ""))
+        if not choices:
+            self.notify(f"{source.label}: no actions", markup=False)
+            return
+        state = view.state
+        title = row[2] if row else state["name"] if state else source.label
+
+        def chosen(choice) -> None:
+            if not choice:
+                return
+            key = choice[0]
+            if key == "new":
+                self.new_playlist()
+            elif key == "random":
+                view.queue, view.queued = liked, random.randrange(len(liked))
+                self.perform("play", liked[view.queued], "", source)
+            elif key == "add":
+                self.pick_playlist(source, row, title)
+            elif key.startswith("remove:"):
+                self.confirm_remove(source, key, row, title)
+            elif key == "play" and row and source is self.source:
+                self.start(row)
+            else:
+                self.perform(key, row, None, source)
+
+        if self.on_playlists():
+            choices.append(("new", "", "New playlist…", ""))
+        self.push_screen(Menu(title, choices), chosen)
+
+    def confirm_remove(self, source, key: str, row, title: str) -> None:
+        def sure(answer) -> None:
+            if answer and answer[0] == "yes":
+                self.perform(key, row, None, source)
+
+        # "no" is first, so Enter pressed twice removes nothing
+        self.push_screen(Menu(f"remove “{title}”?", [
+            ("no", "", "No, keep it", ""), ("yes", "", "Yes, remove it", "")]), sure)
+
+    def track_in_list(self):
+        focus = self.focused.id if self.focused else ""
+        row = self.highlighted() if focus == "rows" else None
+        return row if row and row[1] == "track" else None
+
+    def toggle_like(self) -> None:
+        # of what plays: spotify_player can like nothing else
+        keys = [k for k, _ in self.source.actions(None, "") if k in ("like", "unlike")]
+        if keys:
+            self.perform(keys[0], None, None, self.source)
+        else:
+            self.notify("liking needs a playing track and the Spotify API", markup=False)
+
+    def add_highlighted(self) -> None:
+        source, row, state = self.source, self.track_in_list(), self.at.state
+        if "add" not in dict(source.actions(row, "")):
+            self.notify("no track to add, or the API is off", markup=False)
+            return
+        self.pick_playlist(source, row, row[2] if row else state["name"])
+
+    def remove_highlighted(self) -> None:
+        source, row, view = self.source, self.track_in_list(), self.at
+        inside = view.inside[-1][0] if view.inside else ""
+        keys = [k for k, _ in source.actions(row, inside) if k.startswith("remove:")]
+        if not row or not keys:
+            self.notify("open a playlist and highlight a track first", markup=False)
+            return
+        self.confirm_remove(source, keys[0], row, row[2])
+
+    def on_playlists(self) -> bool:
+        source, view = self.source, self.at
+        return (source.can_create() and bool(source.tabs) and not view.inside and not view.query
+                and source.tabs[view.section][0] == "playlists")
+
+    def new_playlist(self) -> None:
+        if not self.on_playlists():
+            self.notify("go to the Playlists section first", markup=False)
+            return
+        source = self.source
+
+        def named(name: str) -> None:
+            if name:
+                self.create(source, name)
+
+        self.push_screen(Ask("new private playlist: name, then Enter"), named)
+
+    @work(thread=True, group="action")
+    def create(self, source: Source, name: str) -> None:
+        result = source.create_playlist(name)
+        self.report(result, f"playlist created: {name}")
+        if result[0] == 0:
+            self.call_from_thread(self.reload, source)
+
+    def reload(self, source: Source) -> None:
+        if source is self.source:
+            self.load()
+
+    def pick_playlist(self, source, row, title: str) -> None:
+        lists = source.playlists()
+        if not lists:
+            self.notify("no playlists loaded yet", markup=False)
+            return
+
+        def chosen(playlist) -> None:
+            if playlist:
+                self.perform("add", row, playlist, source)
+
+        self.push_screen(Menu(f"add “{title}” to", lists), chosen)
+
+    @work(thread=True, group="action")
+    def perform(self, key: str, row, extra, source: Source | None = None) -> None:
+        source = source or self.source
+        result = source.act(key, row, extra)
+        said = {"link": "link copied", "like": "added to Liked", "unlike": "removed from Liked",
+                "add": "added"}.get(key, "removed" if key.startswith("remove:") else "")
+        self.report(result, said)
+        if result[0] == 0 and key.startswith("remove:"):
+            self.call_from_thread(self.load)
