@@ -134,4 +134,8 @@ local.write_text("")
 check("what is not understood is reported, and a bad value means off",
       config.read_config(base, local, problems=problems)["music"] == "off" and len(problems) == 2)
 
+from mmm_cli import __version__
+check("the changelog names this version",
+      f"## [{__version__}]" in (Path(__file__).resolve().parent.parent / "CHANGELOG.md").read_text())
+
 sys.exit(1 if failed else 0)

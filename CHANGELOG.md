@@ -1,0 +1,30 @@
+# Changelog
+
+All notable changes to mmm. Versions are git tags `vX.Y.Z`.
+
+## [0.3.0] - 2026-12-05
+
+### Added
+- `?` shows all keys on one card.
+- A handbook (`docs/HANDBOOK.md`) and this changelog.
+- Weekly tests and dependency updates; a new version on `main` is tagged by itself.
+
+### Changed
+- A shorter footer that fits 60 columns.
+
+## [0.2.0]
+
+### Added
+- MIT licence, and installation instructions in the README.
+- `mmm doctor` says what is missing without each optional tool.
+
+### Changed
+- The library and search are read in Python; `jq` is no longer needed.
+
+### Fixed
+- It opens on the source that plays, not only the one left last.
+
+## [0.1.0]
+
+### Added
+- The three-panel player for Spotify, Apple Music and the browser.

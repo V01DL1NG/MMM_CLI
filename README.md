@@ -3,6 +3,8 @@
 Multimedia manager for the terminal (macOS): Spotify, Apple Music and what a browser plays.
 Each source is separate. The command is `mmm`.
 
+[Handbook](docs/HANDBOOK.md) · [Changelog](CHANGELOG.md)
+
 ## Requirements
 
 - macOS. Linux and Windows are not supported.

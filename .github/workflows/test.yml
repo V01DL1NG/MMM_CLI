@@ -38,7 +38,7 @@ jobs:
           version=$(python3 .github/bump.py)
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -m "chore: release $version" src/mmm_cli/__init__.py
+          git commit -m "chore: release $version" src/mmm_cli/__init__.py CHANGELOG.md
           git push
       - id: pick
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
