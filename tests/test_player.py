@@ -118,6 +118,30 @@ async def resume():
 asyncio.run(resume())
 
 
+async def opening():
+    def make(first_plays, second_plays):
+        app.SESSION.unlink(missing_ok=True)
+        a, b = Fake("A"), Fake("B")
+        for source, plays in ((a, first_plays), (b, second_plays)):
+            if plays is None:
+                source.state = lambda: (None, "closed")
+            else:
+                source.now["playing"] = plays
+        return app.Player([a, b])
+
+    for plays, wanted, name in (((False, True), "B", "it opens on the source that plays"),
+                                ((True, True), "A", "the last one is kept when it plays too"),
+                                ((False, False), "A", "and when both are paused"),
+                                ((None, False), "B", "a paused track beats a closed app")):
+        player = make(*plays)
+        async with player.run_test(size=(100, 32)) as pilot:
+            await pilot.pause(0.6)
+            check(name, player.source.name == wanted)
+
+
+asyncio.run(opening())
+
+
 async def interface():
     app.SESSION.unlink(missing_ok=True)
     a, b = Fake("A"), Fake("B")

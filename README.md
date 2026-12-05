@@ -27,6 +27,9 @@ browser = "off"          # off (default), nowplaying
 autostart = "on"         # on (default), off: may a closed app be started
 ```
 
+It opens on the source that is playing, else on one with a paused track, else on the one you
+used last.
+
 ## Keys
 
 | Where | Keys |

@@ -213,6 +213,7 @@ class Player(App):
         self.views = [View() for _ in available]
         self.base = None
         self.sending = False
+        self.touched = False  # a key or click: the source is then the user's choice
         self.unsent: dict = {}  # (source, kind): the newest value
 
     # the player's own screen, also while a menu is over it
@@ -243,6 +244,7 @@ class Player(App):
             return
         self.restore()
         self.show_source()
+        self.find_playing()
         self.set_interval(1.0, self.poll)
         for source in self.available:
             if source.notice:
@@ -290,6 +292,34 @@ class Player(App):
             self.query_one(Now).focus()
         self.draw()
         self.poll()
+
+    # ── what plays at the start ───────────────────────────────────────────
+    @work(thread=True)
+    def find_playing(self) -> None:
+        """Open on the source that plays, else on one that holds a paused track.
+        Among equals, the one left last wins."""
+        first = self.index
+        best, rank = first, 0
+        for number in [first] + [n for n in range(len(self.available)) if n != first]:
+            try:
+                state, _ = self.available[number].state()
+            except Exception:
+                continue
+            found = 0 if not state else 2 if state["playing"] else 1
+            if found > rank:
+                best, rank = number, found
+            if rank == 2:
+                break
+        if best != first and not dash.closing.is_set():
+            self.call_from_thread(self.switch_to_playing, best)
+
+    def switch_to_playing(self, number: int) -> None:
+        if not self.touched and not isinstance(self.screen, (Menu, Ask)):
+            self.index = number
+            self.show_source()
+
+    def on_mouse_down(self) -> None:
+        self.touched = True
 
     # ── data ──────────────────────────────────────────────────────────────
     def poll(self) -> None:
@@ -479,6 +509,7 @@ class Player(App):
         self.show_source()
 
     def on_key(self, event) -> None:
+        self.touched = True
         if isinstance(self.screen, (Menu, Ask)):
             return
         if self.handle(event.key, event.character):
