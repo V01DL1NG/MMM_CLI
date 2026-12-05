@@ -43,7 +43,9 @@ keys. A `▶` marks what plays, a `♥` a liked song, and `›` something Enter 
 - `p` adds the highlighted track, or else the playing one, to a playlist you choose.
 - `c` creates a private playlist. Go to the Playlists section first.
 - `x` removes the highlighted track. Open the playlist first; mmm asks before removing.
-- mmm cannot delete a playlist. Do that in Spotify.
+- `x` on a playlist in the Playlists section removes it from your library; mmm asks first. One
+  of someone else's is only unfollowed. mmm cannot rename a playlist.
+- A removed row leaves the list at once; a few seconds later the list is fetched again.
 
 ## Sources
 

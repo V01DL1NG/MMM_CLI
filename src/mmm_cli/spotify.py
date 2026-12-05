@@ -159,6 +159,8 @@ class Spotify(AppSource):
                 out.append(("add", "Add to a playlist…"))
                 if row and inside.startswith("spotify:playlist:"):
                     out.append(("remove:" + inside, "Remove from this playlist"))
+            if self.api and row and target[1] == "playlist":
+                out.append(("delete", "Remove from your library"))
             out.append(("link", "Copy link"))
         return out + super().actions(row, inside)
 
@@ -184,6 +186,10 @@ class Spotify(AppSource):
         kinds[kind] = rows
         dash.write_private(dash.FRESH, {"at": at, "kinds": kinds})
 
+    def refresh(self, section: str) -> None:
+        if section == "playlists" and self.api:
+            self._refresh("user-playlists")
+
     def playlists(self) -> list[Row]:
         return dash.own_playlists(self._library())
 
@@ -208,6 +214,15 @@ class Spotify(AppSource):
                 at, kinds = dash.load_fresh()
                 if "track" in kinds:
                     kinds["track"] = [r for r in self.library if r[1] == "track"]
+                    dash.write_private(dash.FRESH, {"at": at, "kinds": kinds})
+            return done
+        if key == "delete":
+            done = dash.delete_playlist(target[0])
+            if done[0] == 0:
+                self.library = [r for r in self._library() if r[0] != target[0]]
+                at, kinds = dash.load_fresh()
+                if "playlist" in kinds:
+                    kinds["playlist"] = [r for r in kinds["playlist"] if r[0] != target[0]]
                     dash.write_private(dash.FRESH, {"at": at, "kinds": kinds})
             return done
         if key == "add" and extra:

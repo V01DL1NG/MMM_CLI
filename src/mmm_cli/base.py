@@ -45,6 +45,9 @@ class Source:
     def create_playlist(self, name: str) -> Result:
         return 1, "", "this source cannot do that"
 
+    def refresh(self, section: str) -> None:
+        """Fetch a section again, after it was changed."""
+
     def liked(self) -> list[Row]:
         return []
 

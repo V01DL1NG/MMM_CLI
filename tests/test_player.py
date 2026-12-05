@@ -224,6 +224,7 @@ class Editable(Fake):
 
 
 async def editing():
+    app.SETTLE = 0.5
     app.SESSION.unlink(missing_ok=True)
     source = Editable("E")
     source.tabs = (("playlists", "Playlists"),)
@@ -243,11 +244,29 @@ async def editing():
         await press("c", "m", "i", "x", "enter")
         check("c makes a playlist", source.done == [("create", "mix")] and player.at.query == "")
         source.done.clear()
+        source.contents = lambda item: [("p:1", "track", "One", "")]
         player.at.inside.append(("spotify:playlist:a", "A"))
         await press("x", "enter")
         check("x, then Enter, removes nothing", source.done == [])
         await press("x", "down", "enter")
         check("x removes after a yes", source.done == [("remove:spotify:playlist:a", "p:1", None)])
+        check("the row leaves the screen at once",
+              "p:1" not in [r[0] for r in player.query_one("#rows").rows])
+        await pilot.pause(0.6)
+        check("and the list is fetched again", [r[0] for r in player.query_one("#rows").rows] == ["p:1"])
+        player.at.inside.clear()
+        source.rows = lambda tab: [("spotify:playlist:z", "playlist", "Old", "me")]
+        source.actions = lambda row, inside: [("delete", "Remove")] if row else []
+        player.load()
+        await pilot.pause(0.4)
+        source.done.clear()
+        await press("x", "enter")
+        check("x on a playlist, then Enter, keeps it", source.done == [])
+        source.act = lambda key, row, extra: (source.done.append((key, row[0])), (1, "", "no"))[1]
+        await press("x", "down", "enter")
+        check("a yes deletes it, and a refusal brings the row back",
+              source.done == [("delete", "spotify:playlist:z")]
+              and [r[0] for r in player.query_one("#rows").rows] == ["spotify:playlist:z"])
 
 
 asyncio.run(editing())

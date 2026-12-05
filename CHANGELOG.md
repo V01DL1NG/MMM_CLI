@@ -2,6 +2,14 @@
 
 All notable changes to mmm. Versions are git tags `vX.Y.Z`.
 
+## [0.4.0] - 2026-12-05
+
+### Added
+- `x` removes a playlist from your library (Spotify with the API), after asking.
+
+### Fixed
+- A removed track leaves the list at once, and the list is checked against Spotify again.
+
 ## [0.3.0] - 2026-12-05
 
 ### Added

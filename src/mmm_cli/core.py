@@ -125,6 +125,15 @@ def new_playlist(name: str) -> tuple[int, str, str]:
     return run(*SPOTIFY_PLAYER, "playlist", "new", "--", name, timeout=20)
 
 
+def delete_playlist(playlist: str) -> tuple[int, str, str]:
+    """Remove a playlist from your library; one of someone else's is unfollowed."""
+    if not (URI.fullmatch(playlist) and playlist.startswith("spotify:playlist:")):
+        return 1, "", "not a playlist"
+    if not signed_in():
+        return 1, "", "sign in first: run: spotify_player authenticate"
+    return run(*SPOTIFY_PLAYER, "playlist", "delete", playlist.split(":")[2], timeout=20)
+
+
 def own_playlists(library: list) -> list:
     """The playlists that can likely be added to. The library does not say who
     is signed in, so the most frequent owner, Spotify aside, is taken to be you."""

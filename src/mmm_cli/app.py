@@ -204,6 +204,7 @@ class View:
 
 
 STEP = {"seek": 2, "vol": 2}  # per press; a held key repeats it
+SETTLE = 4  # seconds until a changed list is fetched again; Spotify learns of it late
 KEYS = "space ⏯  / search  a ⋯  o source  ? keys  q quit"  # fits 60 columns
 KEY_HELP = ((("space", "pause"), ("n b", "skip")),
             (("s", "shuffle"), ("r", "repeat")),
@@ -390,8 +391,10 @@ class Player(App):
                         view.inside[-1][0] if view.inside else "", view.query, section)
 
     @work(thread=True)
-    def fetch_rows(self, source, view, request, inside, query, section) -> None:
+    def fetch_rows(self, source, view, request, inside, query, section, again=False) -> None:
         try:
+            if again and not inside:
+                source.refresh(section)
             rows = (source.contents(inside) if inside
                     else source.search(query) if query else source.rows(section))
         except Exception as error:
@@ -407,6 +410,27 @@ class Player(App):
                 if row[0] and row[0] == view.row:
                     box.highlighted = index
                     break
+
+    def drop(self, item: str) -> None:
+        """Take a removed row off the screen at once."""
+        view = self.at
+        view.request += 1  # a list still on its way would bring it back
+        view.rows = [r for r in view.rows if r[0] != item]
+        self.query_one("#rows", dash.Rows).show(view.rows or [dash.message("nothing here")],
+                                                kinds=bool(view.query))
+
+    def settle(self, source: Source, view: View) -> None:
+        """Later, fetch the list again without "loading…", to show what is true."""
+        def again() -> None:
+            if view is not self.at or view.query:
+                return
+            row = self.highlighted()
+            view.row = row[0] if row else ""
+            view.request += 1
+            self.fetch_rows(source, view, view.request, view.inside[-1][0] if view.inside else "",
+                            "", source.tabs[view.section][0], True)
+
+        self.set_timer(SETTLE, again)
 
     # ── drawing ───────────────────────────────────────────────────────────
     def shown_state(self) -> dict | None:
@@ -438,7 +462,7 @@ class Player(App):
         new = "  c new playlist" if self.on_playlists() else ""
         hint = {"now": "←→ seek  ↑↓ volume  Enter pause  l ♥  p add",
                 "sections": "↑↓ section  → or Enter to the list" + new,
-                "rows": ("Enter open  Esc back" + new if new else
+                "rows": ("Enter open  c new  x delete  Esc back" if new else
                          "Enter play  l ♥  p add  x remove  Esc back"),
                 "search": "type, Enter to search  Esc cancel"}.get(focus, "")
         self.query_one("#foot", Static).update(Text(f"{hint}\n{KEYS}"))
@@ -699,7 +723,8 @@ class Player(App):
         row = self.highlighted() if focus == "rows" else None
         inside = view.inside[-1][0] if row and view.inside else ""
         choices = [(key, "", label, "") for key, label in source.actions(row, inside)
-                   if key not in ("shuffle", "repeat")]
+                   if key not in ("shuffle", "repeat")
+                  and (key != "delete" or self.on_playlists())]
         liked = source.liked()
         if liked:
             choices.append(("random", "", "Play a random liked song", ""))
@@ -720,7 +745,7 @@ class Player(App):
                 self.perform("play", liked[view.queued], "", source)
             elif key == "add":
                 self.pick_playlist(source, row, title)
-            elif key.startswith("remove:"):
+            elif key == "delete" or key.startswith("remove:"):
                 self.confirm_remove(source, key, row, title)
             elif key == "play" and row and source is self.source:
                 self.start(row)
@@ -732,12 +757,17 @@ class Player(App):
         self.push_screen(Menu(title, choices), chosen)
 
     def confirm_remove(self, source, key: str, row, title: str) -> None:
+        view = self.at
+
         def sure(answer) -> None:
             if answer and answer[0] == "yes":
+                if view is self.at:
+                    self.drop(row[0])
                 self.perform(key, row, None, source)
 
         # "no" is first, so Enter pressed twice removes nothing
-        self.push_screen(Menu(f"remove “{title}”?", [
+        where = " from your library" if key == "delete" else ""
+        self.push_screen(Menu(f"remove “{title}”{where}?", [
             ("no", "", "No, keep it", ""), ("yes", "", "Yes, remove it", "")]), sure)
 
     def track_in_list(self):
@@ -762,6 +792,11 @@ class Player(App):
 
     def remove_highlighted(self) -> None:
         source, row, view = self.source, self.track_in_list(), self.at
+        if self.focused and self.focused.id == "rows" and self.on_playlists():
+            row = self.highlighted()
+            if row and "delete" in dict(source.actions(row, "")):
+                self.confirm_remove(source, "delete", row, row[2])
+            return
         inside = view.inside[-1][0] if view.inside else ""
         keys = [k for k, _ in source.actions(row, inside) if k.startswith("remove:")]
         if not row or not keys:
@@ -812,9 +847,16 @@ class Player(App):
     @work(thread=True, group="action")
     def perform(self, key: str, row, extra, source: Source | None = None) -> None:
         source = source or self.source
+        view = self.views[self.available.index(source)]
         result = source.act(key, row, extra)
         said = {"link": "link copied", "like": "added to Liked", "unlike": "removed from Liked",
-                "add": "added"}.get(key, "removed" if key.startswith("remove:") else "")
+                "add": "added", "delete": "playlist removed"}.get(key, "removed" if key.startswith("remove:") else "")
         self.report(result, said)
-        if result[0] == 0 and key.startswith("remove:"):
-            self.call_from_thread(self.load)
+        if dash.closing.is_set():
+            return
+        removal = key == "delete" or key.startswith("remove:")
+        if removal and result[0]:
+            self.call_from_thread(self.reload, source)  # it is still there: show it
+        elif result[0] == 0 and (removal or key == "add" and extra
+                                 and view.inside and view.inside[-1][0] == extra[0]):
+            self.call_from_thread(self.settle, source, view)
