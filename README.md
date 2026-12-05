@@ -3,17 +3,51 @@
 Multimedia manager for the terminal (macOS): Spotify, Apple Music and what a browser plays.
 Each source is separate. The command is `mmm`.
 
+## Requirements
+
+- macOS. Linux and Windows are not supported.
+- Python 3.9 or later: the one from the Command Line Tools (`xcode-select --install`) will do.
+- A terminal; tmux is not needed.
+
+Nothing else is needed to control Spotify and Apple Music. Optional:
+
+| Tool | Adds |
+|---|---|
+| [`spotify_player`](https://github.com/aome510/spotify-player) (needs Spotify Premium) | Spotify search, library, likes, playlists, repeat of one track |
+| `nowplaying-cli` | controls for what a browser plays |
+
 ## Install
 
 ```bash
-python3 -m venv .venv && .venv/bin/pip install .     # or: uv tool install .
-.venv/bin/mmm doctor
-.venv/bin/mmm
+uv tool install git+https://github.com/V01DL1NG/MMM_CLI      # or: pipx install git+...
+mmm doctor     # what is set and found; changes nothing
+mmm
 ```
 
-Search, library, likes and playlists for Spotify need
-[`spotify_player`](https://github.com/aome510/spotify-player), signed in
-(`spotify_player authenticate`). The browser source needs `nowplaying-cli`.
+Without `uv` or `pipx`:
+
+```bash
+python3 -m venv ~/.local/share/mmm/venv
+~/.local/share/mmm/venv/bin/pip install --upgrade pip
+~/.local/share/mmm/venv/bin/pip install git+https://github.com/V01DL1NG/MMM_CLI
+~/.local/share/mmm/venv/bin/mmm
+```
+
+The first time, macOS asks to let your terminal control Spotify or Music. Allow it, or change
+it later under System Settings > Privacy & Security > Automation.
+
+For Spotify search and your library, sign in once with `spotify_player authenticate` and set
+`spotify = "api"`. `spotify_player` is a third-party app: signing in lets it read your library
+and change playlists and likes. Version 0.25.2 has a
+[sign-in bug](https://github.com/aome510/spotify-player/issues/1114).
+
+## Privacy
+
+mmm sends nothing of its own over the network. Playback goes through AppleScript on your Mac;
+search, library and edits go through `spotify_player` to Spotify. It keeps your recent
+tracks, a copy of your library and your last place in `~/.cache/mmm`. With the browser source
+on, the title of whatever the browser plays is shown. Follow your employer's rules on a work
+machine.
 
 ## Configuration
 
@@ -44,3 +78,7 @@ used last.
 ```bash
 .venv/bin/python tests/test_player.py
 ```
+
+## Licence
+
+MIT. See [LICENSE](LICENSE).

@@ -7,6 +7,7 @@ name = "mmm-cli"
 dynamic = ["version"]
 description = "Multimedia manager for the terminal (macOS)"
 readme = "README.md"
+license = { file = "LICENSE" }
 requires-python = ">=3.9"
 dependencies = ["textual==8.2.8"]
 
