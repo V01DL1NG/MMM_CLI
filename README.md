@@ -79,6 +79,13 @@ used last.
 .venv/bin/python tests/test_player.py
 ```
 
+## Releases
+
+GitHub Actions runs the tests on every push to `main` and every pull request, and weekly.
+When `__version__` changes on `main` and the tests pass, it is tagged `vX.Y.Z`. Dependabot
+proposes updates weekly. A patch update of a Python package is merged by itself when the
+tests pass, and released as a new patch version; other updates wait for review.
+
 ## Licence
 
 MIT. See [LICENSE](LICENSE).
