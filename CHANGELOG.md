@@ -2,7 +2,7 @@
 
 All notable changes to mmm. Versions are git tags `vX.Y.Z`.
 
-## [0.4.0] - 2026-12-05
+## [0.4.0] - 2026-12-07
 
 ### Added
 - `x` removes a playlist from your library (Spotify with the API), after asking.
