@@ -2,6 +2,11 @@
 
 All notable changes to mmm. Versions are git tags `vX.Y.Z`.
 
+## [0.5.0] - 2026-12-20
+
+### Added
+- `mmm sp` controls the Spotify app from the shell (`mmm sp help`): the script mmm plays through, now usable by itself.
+
 ## [0.4.0] - 2026-12-07
 
 ### Added

@@ -2,7 +2,10 @@
 from __future__ import annotations
 
 import argparse
+import os
 import shutil
+import sys
+from pathlib import Path
 
 from . import __version__
 from .config import files, read_config
@@ -42,9 +45,19 @@ def doctor() -> int:
     return 1 if problems else 0
 
 
+def sp(args: list) -> None:
+    """mmm sp: the Spotify app from the shell (the script mmm itself plays through)."""
+    script = Path(__file__).resolve().parent / "sh" / "sp.sh"
+    sys.stdout.flush()
+    os.execvp("bash", ["bash", str(script), *args])
+
+
 def main() -> None:
+    if sys.argv[1:2] == ["sp"]:  # everything after it belongs to sp.sh
+        sp(sys.argv[2:])
     parser = argparse.ArgumentParser(prog="mmm", description="Multimedia manager for the terminal.")
-    parser.add_argument("command", nargs="?", choices=["doctor"])
+    parser.add_argument("command", nargs="?", choices=["doctor", "sp"],
+                        help="doctor: check the setup; sp: control Spotify (mmm sp help)")
     parser.add_argument("--version", action="version", version=f"mmm {__version__}")
     args = parser.parse_args()
     if args.command == "doctor":
