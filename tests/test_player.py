@@ -248,12 +248,19 @@ async def editing():
         player.at.inside.append(("spotify:playlist:a", "A"))
         await press("x", "enter")
         check("x, then Enter, removes nothing", source.done == [])
+        # the list is fetched again SETTLE seconds after a removal. Long here, so a slow
+        # runner cannot bring the row back before it is checked; then wait for it.
+        app.SETTLE = 3
         await press("x", "down", "enter")
         check("x removes after a yes", source.done == [("remove:spotify:playlist:a", "p:1", None)])
         check("the row leaves the screen at once",
               "p:1" not in [r[0] for r in player.query_one("#rows").rows])
-        await pilot.pause(0.6)
+        for _ in range(60):
+            if [r[0] for r in player.query_one("#rows").rows] == ["p:1"]:
+                break
+            await pilot.pause(0.1)
         check("and the list is fetched again", [r[0] for r in player.query_one("#rows").rows] == ["p:1"])
+        app.SETTLE = 0.5
         player.at.inside.clear()
         source.rows = lambda tab: [("spotify:playlist:z", "playlist", "Old", "me")]
         source.actions = lambda row, inside: [("delete", "Remove")] if row else []
@@ -270,6 +277,30 @@ async def editing():
 
 
 asyncio.run(editing())
+
+
+def no_list():
+    """A timer can fire before the player is drawn, or while it is taken down."""
+    from textual.app import ScreenStackError
+    from textual.css.query import NoMatches
+    source = Editable("E")
+    source.tabs = (("playlists", "Playlists"),)
+    for error in (NoMatches("no list"), ScreenStackError("no screen")):
+        player = app.Player([source])
+
+        def missing(*args, **kwargs):
+            raise error
+        player.query_one = missing
+        try:
+            player.poll()
+            ok = True
+        except Exception as raised:
+            print("   ", type(raised).__name__, raised)
+            ok = False
+        check(f"a timer firing with {type(error).__name__} does not crash the player", ok)
+
+
+no_list()
 
 # an app that is missing, closed or running
 import os

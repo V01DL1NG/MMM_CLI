@@ -11,8 +11,9 @@ from pathlib import Path
 
 from rich.text import Text
 from textual import work
-from textual.app import App, ComposeResult
+from textual.app import App, ComposeResult, ScreenStackError
 from textual.containers import Horizontal, Vertical
+from textual.css.query import NoMatches
 from textual.markup import escape
 from textual.screen import ModalScreen
 from textual.widgets import Input, Static
@@ -358,6 +359,10 @@ class Player(App):
 
     # ── data ──────────────────────────────────────────────────────────────
     def poll(self) -> None:
+        try:
+            self.query_one("#rows")
+        except (NoMatches, ScreenStackError):  # not drawn yet, or being taken down
+            return
         self.remember()  # a closed tmux popup gives no chance to save later
         if not self.at.polling:  # only the source on screen is asked
             self.at.polling = True
