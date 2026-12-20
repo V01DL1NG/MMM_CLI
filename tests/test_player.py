@@ -248,12 +248,19 @@ async def editing():
         player.at.inside.append(("spotify:playlist:a", "A"))
         await press("x", "enter")
         check("x, then Enter, removes nothing", source.done == [])
+        # the list is fetched again SETTLE seconds after a removal. Long here, so a slow
+        # runner cannot bring the row back before it is checked; then wait for it.
+        app.SETTLE = 3
         await press("x", "down", "enter")
         check("x removes after a yes", source.done == [("remove:spotify:playlist:a", "p:1", None)])
         check("the row leaves the screen at once",
               "p:1" not in [r[0] for r in player.query_one("#rows").rows])
-        await pilot.pause(0.6)
+        for _ in range(60):
+            if [r[0] for r in player.query_one("#rows").rows] == ["p:1"]:
+                break
+            await pilot.pause(0.1)
         check("and the list is fetched again", [r[0] for r in player.query_one("#rows").rows] == ["p:1"])
+        app.SETTLE = 0.5
         player.at.inside.clear()
         source.rows = lambda tab: [("spotify:playlist:z", "playlist", "Old", "me")]
         source.actions = lambda row, inside: [("delete", "Remove")] if row else []
