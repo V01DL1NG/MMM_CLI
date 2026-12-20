@@ -278,6 +278,30 @@ async def editing():
 
 asyncio.run(editing())
 
+
+def no_list():
+    """A timer can fire before the player is drawn, or while it is taken down."""
+    from textual.app import ScreenStackError
+    from textual.css.query import NoMatches
+    source = Editable("E")
+    source.tabs = (("playlists", "Playlists"),)
+    for error in (NoMatches("no list"), ScreenStackError("no screen")):
+        player = app.Player([source])
+
+        def missing(*args, **kwargs):
+            raise error
+        player.query_one = missing
+        try:
+            player.poll()
+            ok = True
+        except Exception as raised:
+            print("   ", type(raised).__name__, raised)
+            ok = False
+        check(f"a timer firing with {type(error).__name__} does not crash the player", ok)
+
+
+no_list()
+
 # an app that is missing, closed or running
 import os
 
