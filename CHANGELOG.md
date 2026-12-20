@@ -2,6 +2,11 @@
 
 All notable changes to mmm. Versions are git tags `vX.Y.Z`.
 
+## [0.5.1] - 2026-12-20
+
+### Changed
+- `mmm sp find` and `mmm sp dash` say where those commands are, instead of "unknown command".
+
 ## [0.5.0] - 2026-12-20
 
 ### Added

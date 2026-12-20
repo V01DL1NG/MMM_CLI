@@ -199,5 +199,7 @@ case "$cmd" in
     rest="${id#spotify:}"
     echo "https://open.spotify.com/${rest%%:*}/${rest#*:}" ;;
   open) open -b com.spotify.client ;;
+  find|dash)
+    die "$cmd is not part of mmm sp. Search is / in the player (run mmm); the dotfiles repo adds sp.sh find and dash" ;;
   *) die "unknown command (sp help)" ;;
 esac

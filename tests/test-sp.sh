@@ -58,6 +58,7 @@ sp 'true' shuffle;      eq "shuffle flips" "$OUT/$(sent 'set shuffling to not sh
 sp 'false' repeat off;  eq "repeat off" "$OUT/$(sent 'set repeating to false')" "repeat off/1"
 sp '' shuffle maybe;    eq "refuses other switch values" "$RC" 1
 sp '' dance;            eq "refuses unknown commands" "$RC" 1
+sp '' find rock;        eq "find says where it is" "$RC/$(grep -c 'not part of mmm sp' <<<"$OUT")" "1/1"
 
 echo "── mmm sp"
 OUT="$(env PYTHONPATH="$REPO_ROOT/src" PATH="$TMP/bin:$PATH" python3 -B -m mmm_cli sp help 2>&1)"; RC=$?
