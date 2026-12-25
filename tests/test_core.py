@@ -143,6 +143,57 @@ check("a library age is told in the largest whole unit",
       == ["just now", "just now", "1 minute ago", "59 minutes ago", "1 hour ago",
           "2 hours ago", "1 day ago", "2 days ago"])
 
+conf_file = Path(scratch.name) / "web.toml"
+conf_file.write_text('spotify = "web"\nspotify_client_id = "0123456789ABCDEF0123456789abcdef"\n')
+problems = []
+conf = config.read_config(conf_file, problems=problems)
+check("spotify = web and a 32-letter app id are accepted", conf["spotify"] == "web" and not problems
+      and conf["spotify_client_id"] == "0123456789ABCDEF0123456789abcdef")
+conf_file.write_text('spotify = "web"\nspotify_client_id = "not an id; rm -rf"\n')
+problems = []
+conf = config.read_config(conf_file, problems=problems)
+check("anything else as the app id is dropped, and said", conf["spotify_client_id"] == "" and len(problems) == 1)
+check("without it, the id is empty", config.read_config(Path(scratch.name) / "none.toml")["spotify_client_id"] == "")
+
+from mmm_cli import web as webapi
+check("login without an app id says what to set", cli.login(config.read_config(Path(scratch.name) / "none.toml")) == 1)
+webapi.login = lambda client_id, **k: (True, "")
+check("login with one signs in", cli.login({**config.DEFAULTS, "spotify_client_id": "a" * 32}) == 0)
+webapi.login = lambda client_id, **k: (False, "no answer")
+check("and reports why not", cli.login({**config.DEFAULTS, "spotify_client_id": "a" * 32}) == 1)
+import contextlib
+import io
+import time as _time
+webapi.TOKEN = Path(scratch.name) / "web-token.json"
+mmm_dir = Path(scratch.name) / "mmm-config"
+mmm_dir.mkdir()
+os.environ["MMM_CONFIG_DIR"] = str(mmm_dir)
+
+
+def doctor_says(config_text):
+    (mmm_dir / "config.toml").write_text(config_text)
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        code = cli.doctor()
+    return code, out.getvalue()
+
+
+code, text = doctor_says('spotify = "web"\n')
+check("doctor says a web setup without an app id is missing it", code == 1 and "needs spotify_client_id" in text)
+code, text = doctor_says('spotify = "web"\nspotify_client_id = "' + "a" * 32 + '"\n')
+check("and one with an id but no sign-in is told to log in", code == 1 and "run: mmm login" in text)
+dash.write_private(webapi.TOKEN, {"access_token": "t", "refresh_token": "r", "expires_at": _time.time() + 3600,
+                                  "client_id": "a" * 32, "authorized_at": _time.time()})
+code, text = doctor_says('spotify = "web"\nspotify_client_id = "' + "a" * 32 + '"\n')
+check("signed in, it says how long the sign-in lasts, and no token is shown",
+      "signed in, ends in 17" in text and "refresh_token" not in text and '"t"' not in text)
+dash.write_private(webapi.TOKEN, {"access_token": "t", "refresh_token": "r", "expires_at": _time.time() + 3600,
+                                  "client_id": "a" * 32, "authorized_at": _time.time() - 175 * 86400})
+code, text = doctor_says('spotify = "web"\nspotify_client_id = "' + "a" * 32 + '"\n')
+check("a sign-in that ends within two weeks is a problem to act on", code == 1 and "ends soon" in text)
+os.environ.pop("MMM_CONFIG_DIR")
+check("login and logout are known to tab completion", {"login", "logout"} <= {n for n, _ in cli.TOP})
+
 import subprocess
 sp_help = subprocess.run(["bash", str(Path(cli.__file__).parent / "sh/sp.sh"), "help"],
                          capture_output=True, text=True).stdout

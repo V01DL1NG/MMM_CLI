@@ -343,6 +343,79 @@ async def everywhere():
 asyncio.run(everywhere())
 
 
+class Webish(Fake):
+    """A source with what the Web API adds: queueing, likes by row, and renaming."""
+
+    row_likes = True
+
+    def __init__(self, name):
+        super().__init__(name)
+        self.tabs = (("playlists", "Playlists"), ("liked", "Liked"))
+
+    def rows(self, tab):
+        if tab == "playlists":
+            return [("spotify:playlist:" + "p" * 22, "playlist", "Old name", "me")]
+        return [("spotify:track:" + "a" * 22, "track", "Song", "Band")]
+
+    def actions(self, row, inside):
+        if row and row[1] == "track":
+            return [("like", "Add to Liked"), ("queue", "Add to queue")]
+        if row and row[1] == "playlist":
+            return [("rename", "Rename…")]
+        return [("like", "Add to Liked")]
+
+    def act(self, key, row, extra):
+        self.done.append((key, row and row[0], extra and extra[0]))
+        return 0, "", ""
+
+
+async def web_keys():
+    app.SESSION.unlink(missing_ok=True)
+    source = Webish("W")
+    player = app.Player([source])
+    async with player.run_test(size=(100, 32)) as pilot:
+        async def press(*keys):
+            await pilot.press(*keys)
+            await pilot.pause(0.5)
+
+        await pilot.pause(0.4)
+        await press("2", "down")           # the Liked section
+        await press("3")
+        await press("Q")
+        check("Q adds the highlighted track to the queue", source.done == [("queue", "spotify:track:" + "a" * 22, None)])
+        source.done.clear()
+        await press("l")
+        check("l likes the highlighted track, when the source can", source.done == [("like", "spotify:track:" + "a" * 22, None)])
+        source.done.clear()
+        await press("1", "Q")
+        check("Q from elsewhere queues what plays, or says it cannot", all(d[0] == "queue" for d in source.done))
+        source.done.clear()
+        await press("2", "up")             # the Playlists section
+        await press("3", "a")
+        check("a playlist's menu offers Rename", isinstance(player.screen, app.Menu)
+              and any("Rename" in c[2] for c in player.screen.choices))
+        await press("enter")
+        check("choosing it asks for the name, with the old one filled in",
+              isinstance(player.screen, app.Ask) and player.screen.query_one("Input").value == "Old name")
+        await press("ctrl+u", "N", "e", "w", "enter")
+        check("and the new name reaches the source", source.done == [("rename", "spotify:playlist:" + "p" * 22, "New")])
+        source.done.clear()
+        await press("a", "enter", "escape")
+        check("Esc in the name box renames nothing", source.done == [])
+
+    plain = Fake("E")
+    player = app.Player([plain])
+    async with player.run_test(size=(100, 32)) as pilot:
+        await pilot.pause(0.4)
+        await pilot.press("Q")
+        await pilot.pause(0.4)
+        check("without a source that can, Q only says so", plain.done == []
+              and any("queue" in n.message for n in player._notifications))
+
+
+asyncio.run(web_keys())
+
+
 class Editable(Fake):
     def can_create(self):
         return True

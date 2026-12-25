@@ -48,9 +48,11 @@ Tab completion for `mmm` and `mmm sp`: add `eval "$(mmm completions zsh)"` to `~
 The first time, macOS asks to let your terminal control Spotify or Music. Allow it, or change
 it later under System Settings > Privacy & Security > Automation.
 
-For Spotify search and your library, sign in once with `spotify_player authenticate` and set
-`spotify = "api"`. `spotify_player` is a third-party app: signing in lets it read your library
-and change playlists and likes.
+For Spotify search and your library there are two ways. With `spotify_player`: sign in once with
+`spotify_player authenticate` and set `spotify = "api"`. It is a third-party app: signing in lets it
+read your library and change playlists and likes. Or without it, through Spotify's own API:
+`spotify = "web"`, which adds a queue, likes on the highlighted track and renaming. That needs a free
+app of your own on Spotify's developer dashboard, then `mmm login`: the handbook has the steps.
 
 **If the sign-in shows "redirect_uri: Not matching configuration":** `spotify_player` 0.25.2 has a
 [bug](https://github.com/aome510/spotify-player/issues/1114) (fixed in git, not yet in a
@@ -80,7 +82,8 @@ machine.
 the defaults is needed:
 
 ```toml
-spotify = "api"          # off, applescript (default), api
+spotify = "api"          # off, applescript (default), api, web
+spotify_client_id = ""   # for web: your app's Client ID (see the handbook)
 music = "applescript"    # off, applescript (default)
 browser = "off"          # off (default), nowplaying
 autostart = "on"         # on (default), off: may a closed app be started

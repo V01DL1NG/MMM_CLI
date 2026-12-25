@@ -22,6 +22,7 @@ class Source:
     notice = ""  # something to tell once, at the start
     autostart = True
     late = ""  # something that came up while loading; told once, by take_late()
+    row_likes = False  # whether l acts on the highlighted row; else on what plays
 
     def owns(self, item: str) -> bool:
         """Whether an item (a row's first field) belongs to this source."""

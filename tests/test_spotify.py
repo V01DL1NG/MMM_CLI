@@ -169,4 +169,111 @@ s.rows("playlists")
 check("signed out is not called a rate limit", s.take_late() == "")
 signed[0] = True
 
+# the Web API backend: what it adds, and what the source does with it
+class Stand:
+    queue = row_likes = rename = True
+    cycles_repeat = False
+    problem = ""
+
+    def __init__(self):
+        self.done, self.play_result, self.library_answer = [], (0, "", ""), []
+
+    def signed_in(self):
+        return True
+
+    def library_rows(self, key):
+        return self.library_answer if self.library_answer is not None else None
+
+    def play(self, uri, context=""):
+        self.done.append(("play", uri, context))
+        return self.play_result
+
+    def like(self, liked, uri=""):
+        self.done.append(("like" if liked else "unlike", uri))
+        return 0, "", ""
+
+    def queue_add(self, uri):
+        self.done.append(("queue", uri))
+        return 0, "", ""
+
+    def rename_playlist(self, playlist, name):
+        self.done.append(("rename", playlist, name))
+        return 0, "", ""
+
+    def new_playlist(self, name):
+        return 0, "", ""
+
+    def edit_playlist(self, action, track, playlist):
+        self.done.append((action, track, playlist))
+        return 0, "", ""
+
+    def delete_playlist(self, playlist):
+        self.done.append(("delete", playlist))
+        return 0, "", ""
+
+
+T2 = "spotify:track:def"
+backend = Stand()
+s = Spotify(api=True, backend=backend)
+s.library, s.loaded_at = list(lib), dash.time.time()
+s.current = {"uri": T2, "name": "Playing", "artist": "x", "liked": False}
+saved_row = lib[4]  # a track the library holds
+keys = lambda row, inside="": [k for k, _ in s.actions(row, inside)]
+check("with the Web API, any track can be liked or unliked, by what the library holds",
+      "like" in keys(("spotify:track:zzz", "track", "n", "w")) and "unlike" not in keys(("spotify:track:zzz", "track", "n", "w"))
+      and "unlike" in keys(saved_row))
+check("and queued", "queue" in keys(row) and "queue" in keys(None))
+check("a playlist can be renamed", "rename" in keys(lib[0]) and "delete" in keys(lib[0]))
+check("but a track cannot, and an album is not queued",
+      "rename" not in keys(row) and "queue" not in keys(("spotify:album:a", "album", "n", "")))
+check("the source says it likes by row", s.row_likes is True and Spotify(api=False, backend=backend).row_likes is False)
+cli_source = Spotify(api=True)
+cli_source.current = {"uri": T2, "name": "Playing", "artist": "x", "liked": False}
+check("spotify_player's source does not offer these, and its likes stay with what plays",
+      not {"queue", "rename"} & {k for k, _ in cli_source.actions(row, "")} and cli_source.row_likes is False
+      and "like" not in {k for k, _ in cli_source.actions(row, "")})
+
+s.act("queue", row, None)
+s.act("like", row, None)
+s.act("unlike", saved_row, None)
+s.act("rename", lib[0], ("New name", "", "", ""))
+check("each action reaches the backend with the row's own uri",
+      backend.done == [("queue", T), ("like", T), ("unlike", T), ("rename", lib[0][0], "New name")])
+check("a rename needs a name", s.act("rename", lib[0], None)[0] == 1)
+check("the source without the API cannot queue", Spotify(api=False).act("queue", row, None)[0] == 1)
+
+backend.done.clear()
+played = []
+dash.play_app = lambda uri, context="": (played.append((uri, context)), (0, "", ""))[1]
+s.running = lambda: True
+s.installed = lambda: True
+s.play(T, PL_URI := "spotify:playlist:pppppppppppppppppppppp")
+check("a track plays through the Web API, in its playlist, and the app is not asked",
+      backend.done == [("play", T, PL_URI)] and not played)
+backend.play_result = (1, "", "no active device")
+s.play(T, PL_URI)
+check("with no active device, the app plays it itself", played == [(T, PL_URI)])
+played.clear()
+cli_like = Spotify(api=True)
+cli_like.running, cli_like.installed = (lambda: True), (lambda: True)
+dash.play = lambda uri, context="": (1, "", "spotify_player failed")
+check("spotify_player's own failure is not hidden by the app taking over",
+      cli_like.play(T, "")[0] == 1 and not played)
+
+backend.library_answer = None
+backend.problem = "Spotify says too many requests: try again in 42s"
+dash.write_private(dash.FRESH, {"at": 1.0, "kinds": {}})
+s = Spotify(api=True, backend=backend)
+s.rows("playlists")
+check("the rate limit is told in Spotify's own words, once",
+      "try again in 42s" in s.take_late() and s.take_late() == "")
+
+calls.clear()
+s = Spotify(api=True, backend=backend)
+s.running, s.installed = (lambda: True), (lambda: True)
+dash.sp = lambda *a: (calls.append(("sp", *a)), (0, "", ""))[1]
+s.control("repeat")
+check("repeat with the Web API is the app's own, never spotify_player",
+      calls == [("sp", "repeat")])
+
 sys.exit(1 if failed else 0)

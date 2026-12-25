@@ -233,6 +233,14 @@ def play(uri: str, context: str = "") -> tuple[int, str, str]:
         if done[0] == 0 and started(uri, before):
             return done
         avoid_until = time.monotonic() + RETRY_AFTER
+    return play_app(uri)
+
+
+def play_app(uri: str, context: str = "") -> tuple[int, str, str]:
+    """Play in the Spotify app itself, and bring the terminal back."""
+    if (uri.startswith("spotify:track:") and URI.fullmatch(context)
+            and context.split(":")[1] in ("playlist", "album")):
+        return play_in(uri, context)
     front = front_app()
     done = sp("play", uri)
     if done[0] == 0:

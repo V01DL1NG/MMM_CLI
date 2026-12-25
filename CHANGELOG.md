@@ -2,6 +2,12 @@
 
 All notable changes to mmm. Versions are git tags `vX.Y.Z`.
 
+## [0.11.0] - 2026-12-25
+
+### Added
+- `spotify = "web"`: Spotify through its own Web API, without `spotify_player` (Premium, and an app of your own: see the handbook). `mmm login` signs in with PKCE (no client secret) and `mmm logout` forgets it.
+- With it: `Q` adds a track to the queue, `l` likes the highlighted track, a playlist can be renamed, and a rate limit says for how long.
+
 ## [0.10.1] - 2026-12-25
 
 ### Changed

@@ -25,6 +25,7 @@ from .browser import Browser
 from .config import read_config
 from .music import ID as MUSIC_ID, Music
 from .spotify import Spotify
+from .web import Web
 
 C = dash.C
 SESSION = Path.home() / ".cache/mmm/session.json"  # where you left off
@@ -49,7 +50,16 @@ def read_session() -> dict:
 def sources(conf: dict) -> list[Source]:
     """Only what is allowed is made, so the rest is never asked anything."""
     out: list[Source] = []
-    if conf["spotify"] in ("applescript", "api"):
+    if conf["spotify"] == "web":
+        if conf["spotify_client_id"]:
+            spotify = Spotify(api=True, backend=Web(conf["spotify_client_id"]))
+            if not spotify.backend.signed_in():
+                spotify.notice = "not signed in to Spotify: run: mmm login"
+        else:
+            spotify = Spotify(api=False)
+            spotify.notice = 'spotify = "web" needs spotify_client_id: see the handbook'
+        out.append(spotify)
+    elif conf["spotify"] in ("applescript", "api"):
         api = conf["spotify"] == "api"
         spotify = Spotify(api=api and bool(shutil.which("spotify_player")))
         if api and not spotify.api:
@@ -218,7 +228,8 @@ KEY_HELP = ((("space", "pause"), ("n b", "skip")),
             (("x", "remove"), ("c", "new playlist")),
             (("← →", "seek"), ("↑ ↓", "volume")),
             (("f", "filter list"), ("S", "search all")),
-            (("Esc", "back"), ("q", "quit")))
+            (("Q", "add to queue"), ("Esc", "back")),
+            (("q", "quit"), ("?", "this card")))
 
 
 class Player(App):
@@ -656,6 +667,8 @@ class Player(App):
             self.filter_list()
         elif char == "S":
             self.search_all()
+        elif char == "Q":
+            self.queue_highlighted()
         elif char == "o":
             self.next_source()
         elif key in ("tab", "shift+tab"):
@@ -792,6 +805,8 @@ class Player(App):
                 self.perform("play", liked[view.queued], "", source)
             elif key == "add":
                 self.pick_playlist(source, row, title)
+            elif key == "rename" and row:
+                self.rename_playlist(source, row)
             elif key == "delete" or key.startswith("remove:"):
                 self.confirm_remove(source, key, row, title)
             elif key == "play" and row and source is self.source:
@@ -823,7 +838,15 @@ class Player(App):
         return row if row and row[1] == "track" else None
 
     def toggle_like(self) -> None:
-        # of what plays: spotify_player can like nothing else
+        # the highlighted track where the source can (the Web API), else what plays:
+        # spotify_player can like nothing else
+        row = self.track_in_list()
+        source = self.owner(row) if row else self.source
+        keys = ([k for k, _ in source.actions(row, "") if k in ("like", "unlike")]
+                if row and source.row_likes else [])
+        if keys:
+            self.perform(keys[0], row, None, source)
+            return
         keys = [k for k, _ in self.source.actions(None, "") if k in ("like", "unlike")]
         if keys:
             self.perform(keys[0], None, None, self.source)
@@ -837,6 +860,21 @@ class Player(App):
             self.notify("no track to add, or the API is off", markup=False)
             return
         self.pick_playlist(source, row, row[2] if row else state["name"])
+
+    def queue_highlighted(self) -> None:
+        row = self.track_in_list()
+        source = self.owner(row) if row else self.source
+        if "queue" not in dict(source.actions(row, "")):
+            self.notify('adding to the queue needs spotify = "web" and a track', markup=False)
+            return
+        self.perform("queue", row, None, source)
+
+    def rename_playlist(self, source, row) -> None:
+        def named(name) -> None:
+            if name and name != row[2]:
+                self.perform("rename", row, (name, "", "", ""), source)
+
+        self.push_screen(Ask("rename playlist: new name, then Enter", row[2]), named)
 
     def remove_highlighted(self) -> None:
         row, view = self.track_in_list(), self.at
@@ -958,12 +996,19 @@ class Player(App):
         view = self.views[self.available.index(source)]
         result = source.act(key, row, extra)
         said = {"link": "link copied", "like": "added to Liked", "unlike": "removed from Liked",
-                "add": "added", "delete": "playlist removed"}.get(key, "removed" if key.startswith("remove:") else "")
+                "add": "added", "delete": "playlist removed", "queue": "added to the queue",
+                "rename": "renamed"}.get(key, "removed" if key.startswith("remove:") else "")
         self.report(result, said)
         if dash.closing.is_set():
             return
         removal = key == "delete" or key.startswith("remove:")
-        if removal and result[0]:
+        in_queue = (view.section < len(source.tabs) and source.tabs[view.section][0] == "queue"
+                    and not view.inside and not view.query)
+        if key == "rename" and result[0] == 0:
+            self.call_from_thread(self.reload, source)
+        elif key == "queue" and result[0] == 0 and in_queue:
+            self.call_from_thread(self.settle, source, view)
+        elif removal and result[0]:
             self.call_from_thread(self.reload, source)  # it is still there: show it
         elif result[0] == 0 and (removal or key == "add" and extra
                                  and view.inside and view.inside[-1][0] == extra[0]):

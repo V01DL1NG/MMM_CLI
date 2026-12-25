@@ -30,6 +30,7 @@ SP_COMMANDS = (("status", "what is playing"), ("play", "resume, or play a Spotif
                ("viz", "spotify_player with its visualizer"), ("help", "list the commands"))
 TOP = (("doctor", "check the setup"), ("sp", "control Spotify"),
        ("now", "one line about what plays"),
+       ("login", "sign in to Spotify (spotify = web)"), ("logout", "forget the Spotify sign-in"),
        ("completions", "print the shell completion script"))
 SHELLS = ("bash", "zsh")
 SWITCHES = ("shuffle", "repeat")  # take on or off
@@ -138,6 +139,18 @@ def doctor() -> int:
             problems.append(f"{tool} is needed by this configuration: brew install {tool}")
     if conf["spotify"] == "api" and shutil.which("spotify_player") and not signed_in():
         problems.append("not signed in to Spotify: run: spotify_player authenticate")
+    if conf["spotify"] == "web":
+        from . import web
+        token = web.load_token() if conf["spotify_client_id"] else None
+        if not conf["spotify_client_id"]:
+            problems.append('spotify = "web" needs spotify_client_id = "..." (see the handbook)')
+        elif not token or token["client_id"].lower() != conf["spotify_client_id"].lower():
+            problems.append("not signed in to Spotify: run: mmm login")
+        else:
+            left = (token["authorized_at"] + web.REFRESH_LIFE - time.time()) if token["authorized_at"] else 0
+            print("  Spotify sign-in: signed in" + (f", ends in {int(left // 86400)} days" if left > 0 else ""))
+            if 0 < left < 14 * 86400:
+                problems.append("the Spotify sign-in ends soon: run: mmm login")
     if conf["spotify"] == "api":
         from .core import FRESH_FOR, load_fresh
         at = load_fresh()[0]
@@ -147,6 +160,20 @@ def doctor() -> int:
     for problem in problems:
         print(f"  ! {problem}")
     return 1 if problems else 0
+
+
+def login(conf: dict) -> int:
+    """mmm login: sign in to Spotify in the browser, for spotify = "web"."""
+    from . import web
+    if not conf["spotify_client_id"]:
+        print('mmm login needs spotify_client_id = "..." in ~/.config/mmm/config.toml '
+              "(the handbook says how to get one)", file=sys.stderr)
+        return 1
+    print(f"Spotify will send the browser back to {web.redirect()}: that exact address must be "
+          "in your app's Redirect URIs.")
+    done, why = web.login(conf["spotify_client_id"])
+    print("signed in to Spotify" if done else f"not signed in: {why}", file=None if done else sys.stderr)
+    return 0 if done else 1
 
 
 def sp(args: list) -> None:
@@ -160,9 +187,11 @@ def main() -> None:
     if sys.argv[1:2] == ["sp"]:  # everything after it belongs to sp.sh
         sp(sys.argv[2:])
     parser = argparse.ArgumentParser(prog="mmm", description="Multimedia manager for the terminal.")
-    parser.add_argument("command", nargs="?", choices=["doctor", "sp", "now", "completions"],
+    parser.add_argument("command", nargs="?",
+                        choices=["doctor", "sp", "now", "login", "logout", "completions"],
                         help="doctor: check the setup; sp: control Spotify (mmm sp help); "
                              "now: one line about what plays, for a status bar; "
+                             "login, logout: the Spotify sign-in for spotify = web; "
                              "completions: print the script for your shell (bash or zsh)")
     parser.add_argument("shell", nargs="?", choices=SHELLS, help="for completions")
     parser.add_argument("--format", default=NOW_FORMAT, metavar="TEXT",
@@ -175,6 +204,13 @@ def main() -> None:
         parser.error("only completions takes a shell")
     if args.command == "doctor":
         raise SystemExit(doctor())
+    if args.command == "login":
+        raise SystemExit(login(read_config()))
+    if args.command == "logout":
+        from . import web
+        web.forget_token()
+        print("signed out of Spotify (the token mmm kept is deleted)")
+        raise SystemExit(0)
     if args.command == "now":
         from .app import sources
         line = now_line(sources(read_config()), args.format, args.max)

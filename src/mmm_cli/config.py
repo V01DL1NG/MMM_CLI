@@ -8,9 +8,11 @@ import os
 import re
 from pathlib import Path
 
-DEFAULTS = {"spotify": "applescript", "music": "applescript", "browser": "off", "autostart": "on"}
-CHOICES = {"spotify": ("off", "applescript", "api"), "music": ("off", "applescript"),
+DEFAULTS = {"spotify": "applescript", "music": "applescript", "browser": "off", "autostart": "on",
+            "spotify_client_id": ""}
+CHOICES = {"spotify": ("off", "applescript", "api", "web"), "music": ("off", "applescript"),
            "browser": ("off", "nowplaying"), "autostart": ("on", "off")}
+PATTERNS = {"spotify_client_id": re.compile(r"[0-9a-fA-F]{32}")}  # the app's id: not a secret
 LINE = re.compile(r'\s*([A-Za-z_]+)\s*=\s*"([^"]*)"\s*(#.*)?')
 
 
@@ -35,11 +37,16 @@ def read_config(*paths: Path, problems: list | None = None) -> dict[str, str]:
                 continue
             match = LINE.fullmatch(line)
             key, value = (match[1], match[2]) if match else ("", "")
-            if key not in CHOICES:
+            if key not in CHOICES and key not in PATTERNS:
                 if problems is not None:
                     problems.append(f"{path.name} line {number}: not understood")
                 continue
-            if value not in CHOICES[key]:
+            if key in PATTERNS:
+                if value and not PATTERNS[key].fullmatch(value):
+                    if problems is not None:
+                        problems.append(f"{path.name}: {key} is the 32 letters and digits of your Spotify app")
+                    value = ""
+            elif value not in CHOICES[key]:
                 if problems is not None:
                     problems.append(f"{path.name}: {key} takes {', '.join(CHOICES[key])}")
                 value = "off"

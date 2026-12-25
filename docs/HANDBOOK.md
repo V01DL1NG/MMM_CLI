@@ -82,6 +82,40 @@ The same keys work with Apple Music, with these differences:
 
 Apple Music and the browser source have had less testing than Spotify.
 
+## Spotify through its Web API (`spotify = "web"`)
+
+An alternative to `spotify = "api"` that does not need `spotify_player`: mmm talks to Spotify itself.
+It needs Spotify Premium, and it adds:
+
+- `Q` adds the highlighted track (or else the playing one) to the end of your queue.
+- `l` likes or unlikes the **highlighted** track, not only the one that plays.
+- `a` on a playlist offers **Rename…**.
+- When Spotify limits requests, the message says for how long ("try again in 42s").
+
+What it cannot do, because Spotify's API does not offer it: clear the queue, put a track *next*
+(only last), or list an artist's top tracks (an artist shows its albums). A search shows up to 10
+of each kind. Playback is still the Spotify app's: mmm starts it there when no device is active.
+
+**Set it up once** (a few minutes; your Spotify password never goes near mmm):
+
+1. Open the [developer dashboard](https://developer.spotify.com/dashboard), sign in, and create an
+   app. Any name. Choose **Web API**.
+2. Under **Redirect URIs** add exactly `http://127.0.0.1:8898/callback` (not `localhost`).
+3. Copy the app's **Client ID** into `~/.config/mmm/config.toml`:
+
+   ```toml
+   spotify = "web"
+   spotify_client_id = "paste the 32 letters and digits here"
+   ```
+
+4. Run `mmm login`. The browser opens; allow it. `mmm doctor` then says "signed in".
+
+Good to know: a new app is in Spotify's *Personal* tier, which needs Premium and allows a few users
+(you). The sign-in ends after 180 days and `mmm doctor` warns two weeks before: run `mmm login`
+again. `mmm logout` forgets it. mmm keeps the sign-in in `~/.cache/mmm/web-token.json`, readable by
+you only, and asks for permission to read your library and playlists, change them, and control
+playback. There is no client secret.
+
 ## Spotify sign-in
 
 `spotify = "api"` needs [`spotify_player`](https://github.com/aome510/spotify-player) and

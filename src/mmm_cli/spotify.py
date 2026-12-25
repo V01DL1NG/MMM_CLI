@@ -9,13 +9,54 @@ from . import core as dash
 from .base import AppSource, Row
 
 
+class CliBackend:
+    """What spotify_player gives: the library, search, likes and playlists."""
+
+    queue = False       # spotify_player cannot add to the queue
+    row_likes = False   # it likes the playing track only
+    rename = False
+    cycles_repeat = True
+    problem = ""
+
+    def signed_in(self):
+        return dash.signed_in()
+
+    def library_rows(self, key):
+        return dash.library_rows(key)
+
+    def remote_rows(self, key):
+        return dash.remote_rows(key)
+
+    def search_rows(self, query):
+        return dash.search_rows(query)
+
+    def item_rows(self, uri):
+        return dash.item_rows(uri)
+
+    def play(self, uri, context=""):
+        return dash.play(uri, context)
+
+    def like(self, liked, uri=""):
+        return dash.like(liked)
+
+    def edit_playlist(self, action, track, playlist):
+        return dash.edit_playlist(action, track, playlist)
+
+    def new_playlist(self, name):
+        return dash.new_playlist(name)
+
+    def delete_playlist(self, playlist):
+        return dash.delete_playlist(playlist)
+
+
 class Spotify(AppSource):
     name, label = "spotify", "Spotify"
     app = "Spotify"
     bundle = "com.spotify.client"
 
-    def __init__(self, api: bool) -> None:
-        self.api = api
+    def __init__(self, api: bool, backend=None) -> None:
+        self.api = api  # the library, search, likes and playlists: through the backend
+        self.backend = backend or CliBackend()
         self.tabs = (("recent", "Recent"), ("playlists", "Playlists"), ("liked", "Liked"),
                      ("albums", "Albums"), ("artists", "Artists"), ("top", "Top tracks"),
                      ("queue", "Queue")) if api else (("recent", "Recent"),)
@@ -24,6 +65,10 @@ class Spotify(AppSource):
         self.loaded_at = 0.0
         self.current: dict | None = None
         self.repeat_mode = ""  # "track" or "context", once the API has said
+
+    @property
+    def row_likes(self):  # the Web API can like any track; spotify_player, only the playing one
+        return self.api and self.backend.row_likes
 
     def answers(self):
         return dash.sp("state")[0] == 0
@@ -55,7 +100,7 @@ class Spotify(AppSource):
         problem = self.problem()
         if problem:
             return 1, "", problem
-        if command == "repeat" and self.api and dash.signed_in():
+        if command == "repeat" and self.api and self.backend.cycles_repeat and dash.signed_in():
             return self._cycle_repeat()  # only the API knows "one track"
         return dash.sp(command) if value is None else dash.sp(command, value)
 
@@ -88,14 +133,14 @@ class Spotify(AppSource):
         at, kinds = dash.load_fresh()
         if time.time() - at >= dash.FRESH_FOR:
             for key, kind in dash.LIBRARY.items():
-                rows = dash.library_rows(key)
+                rows = self.backend.library_rows(key)
                 if rows is None:
-                    if dash.signed_in() and not dash.closing.is_set():
-                        self.late = ("Spotify did not answer, perhaps a rate limit: showing the "
-                                     "saved library, and asking again in an hour")
+                    if self.backend.signed_in() and not dash.closing.is_set():
+                        self.late = ((self.backend.problem or "Spotify did not answer, perhaps a rate limit")
+                                     + ": showing the saved library, and asking again in an hour")
                     break  # likely rate limited
                 kinds[kind] = rows
-            if dash.signed_in() and not dash.closing.is_set():
+            if self.backend.signed_in() and not dash.closing.is_set():
                 at = time.time()
                 dash.write_private(dash.FRESH, {"at": at, "kinds": kinds})
         cached = [r for r in dash.cached_library() if r[1] not in kinds]
@@ -108,14 +153,14 @@ class Spotify(AppSource):
             self._library()  # for the hearts
             return list(self.history)
         if tab in ("queue", "top") and self.api:
-            return dash.remote_rows("queue" if tab == "queue" else "user-top-tracks")
+            return self.backend.remote_rows("queue" if tab == "queue" else "user-top-tracks")
         kind = {"playlists": "playlist", "liked": "track", "albums": "album",
                 "artists": "artist"}.get(tab)
         return [r for r in self._library() if r[1] == kind]
 
     def search(self, query):
         if self.api:
-            return dash.search_rows(query)
+            return self.backend.search_rows(query)
         words = query.lower()
         return [r for r in self.history if words in f"{r[2]} {r[3]}".lower()]
 
@@ -135,7 +180,7 @@ class Spotify(AppSource):
         return done
 
     def contents(self, item):
-        return dash.item_rows(item) if self.api else []
+        return self.backend.item_rows(item) if self.api else []
 
     def play(self, item, inside=""):
         if not self.installed():
@@ -143,7 +188,9 @@ class Spotify(AppSource):
         if not self.running():
             return self._start_and_play(item, inside)
         if self.api:
-            return dash.play(item, inside)
+            done = self.backend.play(item, inside)
+            # with the Web API, no active device is likely: the app itself can still play it
+            return done if done[0] == 0 or self.backend.cycles_repeat else dash.play_app(item, inside)
         return dash.sp("play", item)
 
     def _target(self, row: Row | None) -> Row | None:
@@ -159,14 +206,22 @@ class Spotify(AppSource):
                 out.append(("play", "Play"))
             current = self.current["uri"] if self.current else ""
             if self.api and target[0].startswith("spotify:track:"):
-                if target[0] == current:  # only the current track can be liked
+                if target[0] == current:  # without the Web API, only the current track can be liked
                     out.append(("unlike", "Remove from Liked") if self.current.get("liked")
                                else ("like", "Add to Liked"))
+                elif self.backend.row_likes:
+                    saved = {r[0] for r in self.library or [] if r[1] == "track"}
+                    out.append(("unlike", "Remove from Liked") if target[0] in saved
+                               else ("like", "Add to Liked"))
+                if self.backend.queue:
+                    out.append(("queue", "Add to queue"))
                 out.append(("add", "Add to a playlist…"))
                 if row and inside.startswith("spotify:playlist:"):
                     out.append(("remove:" + inside, "Remove from this playlist"))
             if self.api and row and target[1] == "playlist":
                 out.append(("delete", "Remove from your library"))
+                if self.backend.rename:
+                    out.append(("rename", "Rename…"))
             out.append(("link", "Copy link"))
         return out + super().actions(row, inside)
 
@@ -176,14 +231,14 @@ class Spotify(AppSource):
     def create_playlist(self, name):
         if not self.api:
             return 1, "", "the API is off for Spotify"
-        done = dash.new_playlist(name)
+        done = self.backend.new_playlist(name)
         if done[0] == 0:
             self._refresh("user-playlists")
         return done
 
     def _refresh(self, key: str) -> None:
         """Ask for one part of the library again, after changing it."""
-        rows = dash.library_rows(key)
+        rows = self.backend.library_rows(key)
         if rows is None:
             return
         kind = dash.LIBRARY[key]
@@ -213,7 +268,7 @@ class Spotify(AppSource):
         if not self.api:
             return 1, "", "the API is off for Spotify"
         if key in ("like", "unlike"):
-            done = dash.like(key == "like")
+            done = self.backend.like(key == "like", target[0])
             if done[0] == 0:
                 others = [r for r in self._library() if r[0] != target[0]]
                 self.library = [target, *others] if key == "like" else others
@@ -223,7 +278,7 @@ class Spotify(AppSource):
                     dash.write_private(dash.FRESH, {"at": at, "kinds": kinds})
             return done
         if key == "delete":
-            done = dash.delete_playlist(target[0])
+            done = self.backend.delete_playlist(target[0])
             if done[0] == 0:
                 self.library = [r for r in self._library() if r[0] != target[0]]
                 at, kinds = dash.load_fresh()
@@ -232,7 +287,14 @@ class Spotify(AppSource):
                     dash.write_private(dash.FRESH, {"at": at, "kinds": kinds})
             return done
         if key == "add" and extra:
-            return dash.edit_playlist("add", target[0], extra[0])
+            return self.backend.edit_playlist("add", target[0], extra[0])
         if key.startswith("remove:"):
-            return dash.edit_playlist("delete", target[0], key[len("remove:"):])
+            return self.backend.edit_playlist("delete", target[0], key[len("remove:"):])
+        if key == "queue" and self.backend.queue:
+            return self.backend.queue_add(target[0])
+        if key == "rename" and extra and self.backend.rename:
+            done = self.backend.rename_playlist(target[0], extra[0])
+            if done[0] == 0:
+                self._refresh("user-playlists")
+            return done
         return 1, "", "that did not work"
