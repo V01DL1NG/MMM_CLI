@@ -415,6 +415,9 @@ class Player(App):
                     else source.search(query) if query else source.rows(section))
         except Exception as error:
             rows = [dash.message(dash.clean(error))]
+        late = source.take_late()
+        if late and not dash.closing.is_set():
+            self.call_from_thread(self.notify, late, severity="warning", markup=False)
         self.call_from_thread(self.rows_arrived, view, request, rows)
 
     def rows_arrived(self, view: View, request: int, rows: list) -> None:

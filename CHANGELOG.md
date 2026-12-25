@@ -2,6 +2,11 @@
 
 All notable changes to mmm. Versions are git tags `vX.Y.Z`.
 
+## [0.6.2] - 2026-12-25
+
+### Changed
+- When Spotify does not answer (perhaps a rate limit), mmm says so and shows the saved library, instead of saying nothing.
+
 ## [0.6.1] - 2026-12-25
 
 ### Changed

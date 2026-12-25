@@ -151,4 +151,22 @@ s.refresh("playlists")
 check("a failed refresh keeps what is shown", s.library == before)
 check("without the API there is no playlist to create", Spotify(api=False).create_playlist("x")[0] == 1)
 
+# a library that cannot be fetched: the saved one is shown, and the user is told once
+answer[0] = (1, "", "rate limited")
+s = Spotify(api=True)
+dash.write_private(dash.FRESH, {"at": 1.0, "kinds": {"playlist": [list(lib[0])]}})
+shown = s.rows("playlists")
+check("when Spotify does not answer, the saved library is shown", [r[0] for r in shown] == [lib[0][0]])
+said = s.take_late()
+check("and the user is told, once", "did not answer" in said and s.take_late() == "")
+check("it is asked again only after an hour", dash.load_fresh()[0] > 1.0)
+s.rows("playlists")
+check("the next load does not tell it again", s.take_late() == "")
+signed[0] = False
+dash.write_private(dash.FRESH, {"at": 1.0, "kinds": {}})
+s = Spotify(api=True)
+s.rows("playlists")
+check("signed out is not called a rate limit", s.take_late() == "")
+signed[0] = True
+
 sys.exit(1 if failed else 0)

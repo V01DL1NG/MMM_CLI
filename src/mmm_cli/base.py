@@ -21,6 +21,11 @@ class Source:
     tabs: tuple = ()  # (key, label); none means there is no library
     notice = ""  # something to tell once, at the start
     autostart = True
+    late = ""  # something that came up while loading; told once, by take_late()
+
+    def take_late(self) -> str:
+        said, self.late = self.late, ""
+        return said
 
     def closed(self) -> bool:
         """An app that is installed and not running."""

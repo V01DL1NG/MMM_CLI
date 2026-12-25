@@ -87,6 +87,9 @@ class Spotify(AppSource):
             for key, kind in dash.LIBRARY.items():
                 rows = dash.library_rows(key)
                 if rows is None:
+                    if dash.signed_in() and not dash.closing.is_set():
+                        self.late = ("Spotify did not answer, perhaps a rate limit: showing the "
+                                     "saved library, and asking again in an hour")
                     break  # likely rate limited
                 kinds[kind] = rows
             if dash.signed_in() and not dash.closing.is_set():

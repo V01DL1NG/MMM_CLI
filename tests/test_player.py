@@ -240,6 +240,27 @@ async def filtering():
 asyncio.run(filtering())
 
 
+async def late_news():
+    app.SESSION.unlink(missing_ok=True)
+    source = Fake("L")
+
+    def rows(tab):
+        source.late = "it came up late"
+        return [("spotify:track:a", "track", "A", "")]
+
+    source.rows = rows
+    source.take_late = lambda: (lambda said: (setattr(source, "late", ""), said)[1])(source.late)
+    source.late = ""
+    player = app.Player([source])
+    async with player.run_test(size=(100, 32)) as pilot:
+        await pilot.pause(0.6)
+        told = [n.message for n in player._notifications]
+        check("something that came up while loading is shown once", told == ["it came up late"])
+
+
+asyncio.run(late_news())
+
+
 class Editable(Fake):
     def can_create(self):
         return True
