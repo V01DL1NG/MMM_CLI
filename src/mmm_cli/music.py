@@ -33,7 +33,10 @@ on run argv
 end run'''
     code, out, error = dash.run("osascript", "-e", script, *args, timeout=15)
     if code:
-        return code, "", FAILED
+        if "-1743" in error or not error.strip():
+            return code, "", FAILED  # not allowed to control Music
+        said = re.search(r"execution error: (.*?)(?: \(-?\d+\))?\s*$", error.strip().split("\n")[-1])
+        return code, "", dash.clean(said[1] if said else error.strip())[:150]
     if out.strip() == "not-running":
         return 1, "", "Music is not running."
     return 0, out.rstrip("\n"), ""
@@ -65,28 +68,38 @@ class Music(AppSource):
     bundle = "com.apple.Music"
     tabs = (("playlists", "Playlists"),)
 
+    def __init__(self) -> None:
+        self.current: dict | None = None
+        self.listed: list = []  # the playlists as last read: the screen's thread must not wait for Music
+
     def answers(self):
         return osa("    return player state as string")[0] == 0
 
     def state(self):
         problem = self.problem()
         if problem:
+            self.current = None
             return None, problem
         code, out, error = osa('''    if (player state as string) is "stopped" then return "stopped"
     set t to current track
-    return (player state as string) & linefeed & my clean(name of t) & linefeed & my clean(artist of t) & linefeed & my clean(album of t) & linefeed & (player position as string) & linefeed & (duration of t as string) & linefeed & (sound volume as string) & linefeed & (shuffle enabled as string) & linefeed & (song repeat as string)''')
+    return (player state as string) & linefeed & my clean(name of t) & linefeed & my clean(artist of t) & linefeed & my clean(album of t) & linefeed & (player position as string) & linefeed & (duration of t as string) & linefeed & (sound volume as string) & linefeed & (shuffle enabled as string) & linefeed & (song repeat as string) & linefeed & (persistent ID of t) & linefeed & («property pLov» of t as string)''')
         f = out.split("\n")
         if code or len(f) < 9:
+            self.current = None
             return None, error or "Nothing is playing."
 
         def number(value: str) -> int:
             match = re.match(r"\d+", value)
             return int(match.group()) if match else 0
 
-        return {"playing": f[0] == "playing", "name": dash.clean(f[1]), "artist": dash.clean(f[2]),
-                "album": dash.clean(f[3]), "position": number(f[4]), "length": number(f[5]),
-                "volume": number(f[6]), "shuffle": f[7] == "true", "repeat": {"one": "track", "all": "all"}.get(f[8], ""),
-                "uri": "", "liked": False}, ""
+        uri = f"music:track:{f[9]}" if len(f) > 9 else ""
+        uri = uri if ID.fullmatch(uri) else ""
+        s = {"playing": f[0] == "playing", "name": dash.clean(f[1]), "artist": dash.clean(f[2]),
+             "album": dash.clean(f[3]), "position": number(f[4]), "length": number(f[5]),
+             "volume": number(f[6]), "shuffle": f[7] == "true", "repeat": {"one": "track", "all": "all"}.get(f[8], ""),
+             "uri": uri, "liked": len(f) > 10 and f[10] == "true"}
+        self.current = s
+        return s, ""
 
     def control(self, command, value=None):
         problem = self.problem()
@@ -109,10 +122,19 @@ class Music(AppSource):
     def rows(self, tab):
         code, out, error = osa('''    set out to ""
     repeat with p in user playlists
-      set out to out & (persistent ID of p) & tab & my clean(name of p) & tab & "" & linefeed
+      set kind to ""
+      if (special kind of p) is folder then
+        set kind to "folder"
+      else if (smart of p) or (genius of p) or (special kind of p) is not none then
+        set kind to "smart"
+      end if
+      set out to out & (persistent ID of p) & tab & my clean(name of p) & tab & kind & linefeed
     end repeat
     return out''')
-        return [dash.message(error)] if code else parse(out, "playlist")
+        if code:
+            return [dash.message(error)]
+        self.listed = parse(out, "playlist")
+        return self.listed
 
     def search(self, query):
         code, out, error = osa(TRACKS.format(
@@ -141,9 +163,65 @@ class Music(AppSource):
         what = "track of library playlist 1" if kind == "track" else "user playlist"
         return osa(f"play (first {what} whose persistent ID is (item 1 of argv))", ident)
 
+    def _target(self, row):
+        if row:
+            return row
+        s = self.current
+        return (s["uri"], "track", s["name"], s["artist"]) if s and s["uri"] else None
+
     def actions(self, row, inside):
-        first = [("play", "Play")] if row and row[1] == "track" else []
-        return first + super().actions(row, inside)
+        target, out = self._target(row), []
+        if row and row[1] == "track":
+            out.append(("play", "Play"))
+        if target and target[0].startswith("music:track:"):
+            if self.current and target[0] == self.current["uri"]:  # the playing track, as with Spotify
+                out.append(("unlike", "Remove from Favorites") if self.current.get("liked")
+                           else ("like", "Add to Favorites"))
+            out.append(("add", "Add to a playlist…"))
+            if row and inside.startswith("music:playlist:"):
+                out.append(("remove:" + inside, "Remove from this playlist"))
+        return out + super().actions(row, inside)
+
+    def can_create(self) -> bool:
+        return True
+
+    def create_playlist(self, name):
+        name = dash.CONTROL.sub(" ", name).strip()[:100]
+        if not name:
+            return 1, "", "a playlist needs a name"
+        problem = self.problem()
+        if problem:
+            return 1, "", problem
+        return osa("    make new user playlist with properties {name:(item 1 of argv)}", name)
+
+    def playlists(self):
+        """Those that tracks can be put in: not smart, Genius or folders."""
+        return [r for r in self.listed if not r[3]]
 
     def act(self, key, row, extra):
-        return self.play(row[0], extra or "") if key == "play" and row else self.control(key)
+        if key == "play" and row:
+            return self.play(row[0], extra or "")
+        target = self._target(row)
+        if key in ("like", "unlike", "add") or key.startswith("remove:"):
+            problem = self.problem()
+            if problem:
+                return 1, "", problem
+            if not target or not ID.fullmatch(target[0]) or target[1] != "track":
+                return 1, "", "nothing to do that with"
+        track = target[0].split(":")[2] if target else ""
+        find = "first track of library playlist 1 whose persistent ID is (item 1 of argv)"
+        rules = 'if smart of p or genius of p then error "that playlist is made by rules, so its tracks cannot be changed"'
+        if key in ("like", "unlike"):
+            # «property pLov» is "favorited", or "loved" on older versions of macOS
+            return osa(f"    set t to {find}\n    set «property pLov» of t to (item 2 of argv is \"true\")",
+                       track, "true" if key == "like" else "false")
+        if key == "add" and extra and ID.fullmatch(extra[0]) and extra[0].startswith("music:playlist:"):
+            return osa(f"    set t to {find}\n    set p to first user playlist whose persistent ID is (item 2 of argv)\n"
+                       f"    {rules}\n    duplicate t to p", track, extra[0].split(":")[2])
+        if key.startswith("remove:") and ID.fullmatch(key[7:]) and key[7:].startswith("music:playlist:"):
+            return osa("    set p to first user playlist whose persistent ID is (item 2 of argv)\n"
+                       f"    {rules}\n    delete (first track of p whose persistent ID is (item 1 of argv))",
+                       track, key[7:].split(":")[2])
+        if key in ("add", "like", "unlike") or key.startswith("remove:"):
+            return 1, "", "that did not work"
+        return self.control(key)

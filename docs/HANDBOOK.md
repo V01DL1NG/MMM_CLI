@@ -55,6 +55,16 @@ keys. A `▶` marks what plays, a `♥` a liked song, and `›` something Enter 
   of someone else's is only unfollowed. mmm cannot rename a playlist.
 - A removed row leaves the list at once; a few seconds later the list is fetched again.
 
+### In Music
+
+The same keys work with Apple Music, with these differences:
+
+- `l` adds the playing track to Favorites, or takes it out. Older versions of macOS call this "loved".
+- `p`, `c` and `x` on a track work as above. Smart and Genius playlists and folders are shown but
+  tracks cannot be added to them or removed from them, and `x` does not delete a playlist.
+- Removing a track from a playlist leaves it in your library.
+- Run it once with Music open: the first change may ask to let your terminal control Music.
+
 ## Sources
 
 | | Spotify `applescript` | Spotify `api` | Music | Browser |
@@ -63,7 +73,7 @@ keys. A `▶` marks what plays, a `♥` a liked song, and `›` something Enter 
 | volume, shuffle, repeat | yes | yes | yes | no |
 | library | recent tracks | recent, playlists, liked, albums, artists, top, queue | local playlists | none |
 | search | recent tracks | all of Spotify | local library | no |
-| likes, editing playlists | no | yes | no | no |
+| likes, editing playlists | no | yes | yes (not deleting a playlist) | no |
 
 Apple Music and the browser source have had less testing than Spotify.
 

@@ -143,6 +143,109 @@ m.act("play", (f"music:track:{ID}", "track", "n", ""), None)
 m.act("toggle", None, None)
 check("act plays a row, or else controls", len(calls) == 2 and "playpause" in calls[1][2])
 
+# ── Music: favorites and playlists ────────────────────────────────────────
+PL, PL2, TR = "0123456789ABCDE0", "0123456789ABCDE1", "FEDCBA9876543210"
+track = (f"music:track:{TR}", "track", "Song", "Band")
+playlist = (f"music:playlist:{PL}", "playlist", "Mix", "")
+
+m = fresh()
+reply[0] = (1, "", "script.scpt:1:2: execution error: Not authorized to send Apple events to Music. (-1743)")
+check("a refusal of Automation says so", music.osa("x") == (1, "", music.FAILED))
+reply[0] = (1, "", "")
+check("so does an answer with no reason", music.osa("x") == (1, "", music.FAILED))
+reply[0] = (1, "", "5:9: execution error: that playlist is made by rules, so its tracks cannot be changed (-2700)")
+check("any other failure says what it was, not that Automation is off",
+      music.osa("x") == (1, "", "that playlist is made by rules, so its tracks cannot be changed"))
+reply[0] = (1, "", "execution error: Can\u0027t get track \x1b[2J. (-1728)")
+check("and what it says is cleaned", "\x1b" not in music.osa("x")[2])
+
+reply[0] = (0, f"playing\nS\nB\nA\n1\n2\n3\nfalse\noff\n{TR}\ntrue", "")
+s = m.state()[0]
+check("state has the playing track's id and whether it is a favorite",
+      (s["uri"], s["liked"]) == (f"music:track:{TR}", True))
+reply[0] = (0, f"playing\nS\nB\nA\n1\n2\n3\nfalse\noff\n$(x)\nfalse", "")
+s = m.state()[0]
+check("a made-up id is not kept, and false is not a favorite", (s["uri"], s["liked"]) == ("", False))
+reply[0] = (0, "playing\nS\nB\nA\n1\n2\n3\nfalse\noff", "")
+check("an answer without them still works", m.state()[0]["uri"] == "")
+
+reply[0] = (0, f"playing\nSong\nBand\nA\n1\n2\n3\nfalse\noff\n{TR}\nfalse", "")
+m.state()
+keys = lambda row=None, inside="": [k for k, _ in m.actions(row, inside)]
+check("the playing track can be added to Favorites", "like" in keys() and "unlike" not in keys())
+reply[0] = (0, f"playing\nSong\nBand\nA\n1\n2\n3\nfalse\noff\n{TR}\ntrue", "")
+m.state()
+check("or taken out", "unlike" in keys() and "like" not in keys())
+other = (f"music:track:{PL}", "track", "Other", "x")
+check("another row is not liked from here, as with Spotify, but can be added",
+      "like" not in keys(other) and "unlike" not in keys(other) and "add" in keys(other))
+check("remove is for a track in an opened playlist only",
+      keys(track, f"music:playlist:{PL}").count(f"remove:music:playlist:{PL}") == 1
+      and not [k for k in keys(track, "") if k.startswith("remove:")])
+check("a playlist row offers none of it", not {"like", "unlike", "add"} & set(keys(playlist)))
+reply[0] = (0, "stopped", "")
+m.state()
+check("with nothing playing and no row, there is nothing to add", "add" not in keys())
+
+reply[0] = (0, f"playing\nSong\nBand\nA\n1\n2\n3\nfalse\noff\n{TR}\nfalse", "")
+m.state()
+reply[0] = (0, "", "")
+calls.clear()
+m.act("like", None, None)
+check("liking sends the track and true, as arguments only",
+      calls[0][3:] == (TR, "true") and "pLov" in calls[0][2] and "persistent ID is (item 1 of argv)" in calls[0][2])
+calls.clear()
+m.act("unlike", None, None)
+check("unliking sends false", calls[0][3:] == (TR, "false"))
+calls.clear()
+m.act("add", other, (f"music:playlist:{PL}", "playlist", "Mix", ""))
+check("adding sends the track and the playlist ids, and checks for rules",
+      calls[0][3:] == (PL, PL) and "duplicate t to p" in calls[0][2] and "if smart of p or genius of p then error" in calls[0][2])
+calls.clear()
+m.act("add", None, (f"music:playlist:{PL2}", "playlist", "Two", ""))
+check("with no row, the playing track is added", calls[0][3:] == (TR, PL2))
+calls.clear()
+m.act(f"remove:music:playlist:{PL2}", track, None)
+check("removing sends the track and the playlist ids, from that playlist only",
+      calls[0][3:] == (TR, PL2) and "delete (first track of p" in calls[0][2]
+      and "library playlist" not in calls[0][2]
+      and "if smart of p or genius of p then error" in calls[0][2])
+calls.clear()
+check("made-up ids reach nothing",
+      m.act("add", ("music:track:$(x)", "track", "n", ""), (f"music:playlist:{PL}",))[0] == 1
+      and m.act("add", other, ("music:playlist:$(x)",))[0] == 1
+      and m.act("add", other, None)[0] == 1
+      and m.act("remove:music:playlist:$(x)", track, None)[0] == 1
+      and m.act("remove:music:track:" + PL, track, None)[0] == 1
+      and m.act("add", playlist, (f"music:playlist:{PL}",))[0] == 1 and not calls)
+m = fresh(running=False)
+check("a closed Music is not asked", all(m.act(k, track, (f"music:playlist:{PL}",))[0] == 1
+                                          for k in ("like", "add", f"remove:music:playlist:{PL}")) and not calls)
+m = fresh()
+check("with nothing playing, a like has nothing to like", m.act("like", None, None)[0] == 1 and not calls)
+
+m = fresh()
+check("before the playlists are read, none can be added to", m.playlists() == [])
+reply[0] = (0, f"{PL}\tMix\t\n{PL2}\tRules\tsmart\n0123456789ABCDE2\tGroup\tfolder", "")
+rows = m.rows("playlists")
+check("smart playlists and folders are listed, with what they are",
+      [(r[2], r[3]) for r in rows] == [("Mix", ""), ("Rules", "smart"), ("Group", "folder")])
+check("but only the others are offered to add to", [r[2] for r in m.playlists()] == ["Mix"])
+reply[0] = (1, "", "")
+m.rows("playlists")
+check("a failed read keeps the last list", [r[2] for r in m.playlists()] == ["Mix"])
+
+reply[0] = (0, "", "")
+calls.clear()
+check("Music can make playlists", m.can_create())
+m.create_playlist('"; do shell script "x\x1b')
+check("a new playlist's name is an argument, and cleaned",
+      "do shell script" not in calls[0][2] and calls[0][3].startswith('"; do shell script')
+      and "\x1b" not in calls[0][3] and "make new user playlist" in calls[0][2])
+calls.clear()
+check("a blank name makes nothing", m.create_playlist(" \x07 ")[0] == 1 and not calls)
+check("nor does a closed Music", fresh(running=False).create_playlist("x")[0] == 1 and not calls)
+
 # ── browser ───────────────────────────────────────────────────────────────
 real_which = browser.shutil.which
 browser.shutil.which = lambda name: "/bin/nowplaying-cli"

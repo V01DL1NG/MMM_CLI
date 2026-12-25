@@ -2,6 +2,14 @@
 
 All notable changes to mmm. Versions are git tags `vX.Y.Z`.
 
+## [0.9.0] - 2026-12-25
+
+### Added
+- Music: `l` adds the playing track to Favorites, `p` adds a track to a playlist, `c` makes a playlist, and `x` removes a track from one. Smart and Genius playlists and folders cannot be changed.
+
+### Changed
+- A failure in Music says what went wrong, not always that Automation is off.
+
 ## [0.8.0] - 2026-12-25
 
 ### Added
