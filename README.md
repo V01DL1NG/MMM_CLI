@@ -40,8 +40,21 @@ it later under System Settings > Privacy & Security > Automation.
 
 For Spotify search and your library, sign in once with `spotify_player authenticate` and set
 `spotify = "api"`. `spotify_player` is a third-party app: signing in lets it read your library
-and change playlists and likes. Version 0.25.2 has a
-[sign-in bug](https://github.com/aome510/spotify-player/issues/1114).
+and change playlists and likes.
+
+**If the sign-in shows "redirect_uri: Not matching configuration":** `spotify_player` 0.25.2 has a
+[bug](https://github.com/aome510/spotify-player/issues/1114) (fixed in git, not yet in a
+release): its two sign-in steps want different redirect addresses, so no single setting passes
+both. The workaround from that issue:
+
+1. In `~/.config/spotify-player/app.toml` set
+   `login_redirect_uri = "http://127.0.0.1:8989/ncspot_login"`.
+2. Run `spotify_player authenticate`. The Web API step now works; ignore the error on the second.
+3. Set `login_redirect_uri` back to `http://127.0.0.1:8989/login`.
+4. Run `spotify_player` once and finish the sign-in it asks for.
+
+`mmm doctor` says when the sign-in is missing. `brew install --HEAD spotify_player` builds the
+fixed version instead.
 
 ## Privacy
 
