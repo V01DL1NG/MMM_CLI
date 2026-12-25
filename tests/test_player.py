@@ -200,6 +200,46 @@ async def interface():
 asyncio.run(interface())
 
 
+async def filtering():
+    app.SESSION.unlink(missing_ok=True)
+    source = Fake("F")
+    names = [("Blue Monday", "New Order"), ("Blue Jeans", "Lana"), ("Atmosphere", "Joy Division")]
+    source.rows = lambda tab: [(f"spotify:track:{n}", "track", a, b) for n, (a, b) in enumerate(names)]
+    source.act = lambda key, row, extra: (source.done.append((key, row[0])), (0, "", ""))[1]
+    player = app.Player([source])
+    async with player.run_test(size=(100, 32)) as pilot:
+        async def press(*keys):
+            await pilot.press(*keys)
+            await pilot.pause(0.4)
+
+        def shown():
+            return [r[2] for r in player.query_one("#rows").rows]
+
+        await pilot.pause(0.4)
+        await press("f", "b", "l", "u", "e", "enter")
+        check("f narrows the list to the rows that match", shown() == ["Blue Monday", "Blue Jeans"])
+        check("the filter is named in the title",
+              "filter: blue" in player.query_one("#rows").border_title)
+        await press("f", "space", "l", "a", "n", "a", "enter")
+        check("every word must match, in the name or the artist", shown() == ["Blue Jeans"])
+        await press("enter")
+        check("Enter plays the row that is shown", source.done == [("play", "spotify:track:1")])
+        await press("f", "ctrl+u", "z", "z", "enter")
+        check("with no match, the list says so and nothing is playable",
+              "nothing matches" in shown()[0] and player.highlighted() is None)
+        await press("f", "escape")
+        check("Esc in the box keeps the filter", player.at.filter == "zz")
+        await press("escape")
+        check("Esc on the list clears the filter first",
+              shown() == [a for a, _ in names] and player.at.filter == "")
+        await press("f", "b", "l", "u", "e", "enter", "2", "down", "up")
+        check("changing the section clears the filter", player.at.filter == ""
+              and len(shown()) == 3)
+
+
+asyncio.run(filtering())
+
+
 class Editable(Fake):
     def can_create(self):
         return True

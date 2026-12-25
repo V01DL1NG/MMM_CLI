@@ -2,6 +2,11 @@
 
 All notable changes to mmm. Versions are git tags `vX.Y.Z`.
 
+## [0.6.0] - 2026-12-25
+
+### Added
+- `f` filters the list on screen by words in the name or artist. `Esc` clears the filter.
+
 ## [0.5.1] - 2026-12-20
 
 ### Changed

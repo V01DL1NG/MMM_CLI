@@ -92,11 +92,11 @@ class Menu(ModalScreen):
 
 
 class Ask(ModalScreen):
-    """One line of text; gives it back, or "" on Esc."""
+    """One line of text; gives it back, or None on Esc."""
 
-    def __init__(self, title: str) -> None:
+    def __init__(self, title: str, value: str = "") -> None:
         super().__init__()
-        self.title_shown = title
+        self.title_shown, self.value = title, value
 
     def compose(self) -> ComposeResult:
         yield Input(id="ask", max_length=100)
@@ -104,6 +104,7 @@ class Ask(ModalScreen):
     def on_mount(self) -> None:
         box = self.query_one(Input)
         box.border_title = self.title_shown
+        box.value = self.value
         box.focus()
 
     def on_input_submitted(self, event) -> None:
@@ -113,7 +114,7 @@ class Ask(ModalScreen):
     def on_key(self, event) -> None:
         if event.key == "escape":
             event.stop()
-            self.dismiss("")
+            self.dismiss(None)
 
 
 class Keys(ModalScreen):
@@ -194,6 +195,7 @@ class View:
         self.reason = "Looking…"
         self.section = 0
         self.query = ""
+        self.filter = ""  # narrows the list on screen; not kept between visits
         self.inside: list = []  # the opened playlists, albums or artists: (id, name)
         self.rows: list = []
         self.polling = False
@@ -214,7 +216,8 @@ KEY_HELP = ((("space", "pause"), ("n b", "skip")),
             (("l", "like"), ("p", "add to playlist")),
             (("x", "remove"), ("c", "new playlist")),
             (("← →", "seek"), ("↑ ↓", "volume")),
-            (("Esc", "back"), ("q", "quit")))
+            (("f", "filter list"), ("Esc", "back")),
+            (("q", "quit"), ("?", "this card")))
 
 
 class Player(App):
@@ -381,16 +384,24 @@ class Player(App):
         if view is self.at:
             self.draw()
 
-    def load(self) -> None:
+    def title_rows(self) -> None:
+        view = self.at
+        label = self.source.tabs[view.section][1]
+        title = (view.inside[-1][1] if view.inside
+                 else f"search in {self.source.label}" if view.query else label)
+        more = f" · filter: {view.filter}" if view.filter else ""
+        self.query_one("#rows", dash.Rows).border_title = escape(f"3 {title}{more}")
+
+    def load(self, keep_filter: bool = False) -> None:
         """Fills the list for the current section, search or opened item."""
         view = self.at
         view.request += 1
         view.rows = []
+        if not keep_filter:
+            view.filter = ""
         rows = self.query_one("#rows", dash.Rows)
-        section, label = self.source.tabs[view.section]
-        title = (view.inside[-1][1] if view.inside
-                 else f"search in {self.source.label}" if view.query else label)
-        rows.border_title = escape(f"3 {title}")
+        section = self.source.tabs[view.section][0]
+        self.title_rows()
         rows.show([dash.message("loading…")])
         self.fetch_rows(self.source, view, view.request,
                         view.inside[-1][0] if view.inside else "", view.query, section)
@@ -409,8 +420,17 @@ class Player(App):
     def rows_arrived(self, view: View, request: int, rows: list) -> None:
         if view is self.at and view.request == request:
             view.rows = rows
-            box = self.query_one("#rows", dash.Rows)
-            box.show(rows or [dash.message("nothing here")], kinds=bool(view.query))
+            self.show_rows(view, find=True)
+
+    def show_rows(self, view: View, find: bool = False) -> None:
+        """The list on screen: all of view.rows, or what matches its filter."""
+        box = self.query_one("#rows", dash.Rows)
+        words = view.filter.lower().split()
+        rows = [r for r in view.rows if not words or (r[0] and all(
+            w in f"{r[2]} {r[3]}".lower() for w in words))]
+        empty = f"nothing matches “{view.filter}”" if view.rows and words else "nothing here"
+        box.show(rows or [dash.message(empty)], kinds=bool(view.query))
+        if find:
             for index, row in enumerate(rows):
                 if row[0] and row[0] == view.row:
                     box.highlighted = index
@@ -421,8 +441,7 @@ class Player(App):
         view = self.at
         view.request += 1  # a list still on its way would bring it back
         view.rows = [r for r in view.rows if r[0] != item]
-        self.query_one("#rows", dash.Rows).show(view.rows or [dash.message("nothing here")],
-                                                kinds=bool(view.query))
+        self.show_rows(view)
 
     def settle(self, source: Source, view: View) -> None:
         """Later, fetch the list again without "loading…", to show what is true."""
@@ -467,8 +486,8 @@ class Player(App):
         new = "  c new playlist" if self.on_playlists() else ""
         hint = {"now": "←→ seek  ↑↓ volume  Enter pause  l ♥  p add",
                 "sections": "↑↓ section  → or Enter to the list" + new,
-                "rows": ("Enter open  c new  x delete  Esc back" if new else
-                         "Enter play  l ♥  p add  x remove  Esc back"),
+                "rows": ("Enter open  c new  x delete  f filter  Esc back" if new else
+                         "Enter play  l ♥  p add  x remove  f filter  Esc back"),
                 "search": "type, Enter to search  Esc cancel"}.get(focus, "")
         self.query_one("#foot", Static).update(Text(f"{hint}\n{KEYS}"))
         if not s:
@@ -558,6 +577,10 @@ class Player(App):
         view = self.at
         if self.focused and self.focused.id == "search":
             self.query_one("#search", Input).display = bool(view.query)
+        elif view.filter:
+            view.filter = ""
+            self.title_rows()
+            self.show_rows(view)
         elif view.inside:
             view.inside.pop()
             self.load()
@@ -620,6 +643,8 @@ class Player(App):
             self.remove_highlighted()
         elif char == "c":
             self.new_playlist()
+        elif char == "f":
+            self.filter_list()
         elif char == "o":
             self.next_source()
         elif key in ("tab", "shift+tab"):
@@ -814,6 +839,22 @@ class Player(App):
         return (source.can_create() and bool(source.tabs) and not view.inside and not view.query
                 and source.tabs[view.section][0] == "playlists")
 
+    def filter_list(self) -> None:
+        view = self.at
+        if not self.source.tabs:
+            return
+
+        def typed(text) -> None:
+            if text is None or view is not self.at:
+                return
+            row = self.highlighted()
+            view.row = row[0] if row else view.row
+            view.filter = text
+            self.title_rows()
+            self.show_rows(view, find=True)
+
+        self.push_screen(Ask("filter this list: words, then Enter (empty shows all)", view.filter), typed)
+
     def new_playlist(self) -> None:
         if not self.on_playlists():
             self.notify("go to the Playlists section first", markup=False)
@@ -835,7 +876,7 @@ class Player(App):
 
     def reload(self, source: Source) -> None:
         if source is self.source:
-            self.load()
+            self.load(keep_filter=True)
 
     def pick_playlist(self, source, row, title: str) -> None:
         lists = source.playlists()

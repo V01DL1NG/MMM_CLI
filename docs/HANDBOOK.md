@@ -33,6 +33,7 @@ keys. A `▶` marks what plays, a `♥` a liked song, and `›` something Enter 
 | play something | `3`, `↑↓`, `Enter` |
 | open a playlist, album or artist, and go back | `Enter`, then `Esc` |
 | search | `/`, type, `Enter`; `Esc` leaves the results |
+| narrow the list to some words | `f`, type, `Enter`; `Esc` clears it |
 | switch between Spotify, Music and the browser | `o` |
 | see what else can be done (copy link, random liked song) | `a` |
 | quit | `q` |
