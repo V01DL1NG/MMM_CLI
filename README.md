@@ -70,9 +70,13 @@ fixed version instead.
 
 ## Privacy
 
-mmm sends nothing of its own over the network. Playback goes through AppleScript on your Mac;
-search, library and edits go through `spotify_player` to Spotify. It keeps your recent
-tracks, a copy of your library and your last place in `~/.cache/mmm`. With the browser source
+By default mmm sends nothing of its own over the network. Playback goes through AppleScript on
+your Mac; with `spotify = "api"`, search, library and edits go through `spotify_player` to Spotify.
+With `spotify = "web"`, mmm itself talks to Spotify (`accounts.spotify.com` and `api.spotify.com`
+only) and keeps the sign-in token in `~/.cache/mmm/web-token.json`, readable by you alone;
+`mmm logout` deletes it. Nothing is sent anywhere else, and no search or track name goes to any
+other service. It keeps your recent tracks, a copy of your library and your last place in
+`~/.cache/mmm`. With the browser source
 on, the title of whatever the browser plays is shown. Follow your employer's rules on a work
 machine.
 
@@ -96,16 +100,21 @@ used last.
 
 | Where | Keys |
 |---|---|
-| anywhere | `space` pause, `n`/`b` skip, `s` shuffle, `r` repeat, `/` search, `a` actions, `o` source, `1` `2` `3` panel, `?` all keys, `q` quit |
+| anywhere | `space` pause, `n`/`b` skip, `s` shuffle, `r` repeat, `/` search, `S` search every source, `a` actions, `o` source, `1` `2` `3` panel, `?` all keys, `q` quit |
 | now playing | hold `←→` to seek, `↑↓` for volume |
-| a track | `l` like or unlike what plays, `p` add to a playlist, `x` remove from the open one |
-| Playlists | `c` new private playlist |
+| a list | `f` filter by words, `Esc` clears it |
+| a track | `l` like or unlike (what plays; with `spotify = "web"`, the highlighted track), `p` add to a playlist, `x` remove from the open one, `Q` add to the queue (`web`) |
+| Playlists | `c` new private playlist, `a` then Rename (`web`) |
 
 ## Tests
 
 ```bash
-.venv/bin/python tests/test_player.py
+for t in core spotify web apps player; do .venv/bin/python tests/test_$t.py; done
+bash tests/test-sp.sh; bash tests/test-install.sh
 ```
+
+Each prints a ✓ or ✗ per check, and exits 1 if one fails. Nothing real is asked: Spotify, Music
+and the network are stand-ins.
 
 ## Releases
 
