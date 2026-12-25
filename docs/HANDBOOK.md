@@ -9,6 +9,9 @@ mmm doctor   # shows the settings and what was found; changes nothing
 mmm
 ```
 
+Tab completion for `mmm` and `mmm sp`: `eval "$(mmm completions zsh)"` in `~/.zshrc` (after
+`compinit`), or `source <(mmm completions bash)` in `~/.bashrc`.
+
 macOS asks once to let your terminal control Spotify or Music. If you refused, allow it under
 System Settings > Privacy & Security > Automation.
 

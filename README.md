@@ -26,6 +26,9 @@ mmm doctor     # what is set and found; changes nothing
 mmm
 ```
 
+Tab completion for `mmm` and `mmm sp`: add `eval "$(mmm completions zsh)"` to `~/.zshrc`, after
+`compinit`, or `source <(mmm completions bash)` to `~/.bashrc`.
+
 Without `uv` or `pipx`:
 
 ```bash

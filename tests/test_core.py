@@ -1,5 +1,8 @@
 """Checks of mmm's configuration and of its handling of outside text."""
 import json
+import os
+import re
+import shutil
 import sys
 import tempfile
 from pathlib import Path
@@ -139,6 +142,44 @@ check("a library age is told in the largest whole unit",
       [cli.ago(s) for s in (5, 59, 60, 3599, 3600, 7300, 86400, 200000)]
       == ["just now", "just now", "1 minute ago", "59 minutes ago", "1 hour ago",
           "2 hours ago", "1 day ago", "2 days ago"])
+
+import subprocess
+sp_help = subprocess.run(["bash", str(Path(cli.__file__).parent / "sh/sp.sh"), "help"],
+                         capture_output=True, text=True).stdout
+listed = set()
+for line in sp_help.splitlines():
+    if line.startswith("  ") and line[2:3].isalpha():
+        names = re.split(r"\s{2,}", line.strip())[0].split()  # "pause | toggle", "seek <time>"
+        listed |= {w for w in names if w[0].isalpha()}
+check("the completions know each command sp.sh lists, and no other",
+      listed == {n for n, _ in cli.SP_COMMANDS} and len(listed) > 10)
+check("the shell is named, or it is an error",
+      subprocess.run([sys.executable, "-m", "mmm_cli", "completions"], capture_output=True,
+                     env={**os.environ, "PYTHONPATH": str(Path(cli.__file__).parent.parent)}
+                     ).returncode == 2)
+
+
+def complete(*words):
+    """What bash would offer after these words, using the real script."""
+    script = cli.completions("bash")
+    run = subprocess.run(["bash", "-c", script + f'COMP_WORDS=({" ".join(words)}); '
+                          f'COMP_CWORD={len(words) - 1}; _mmm; printf "%s\\n" "${{COMPREPLY[@]}}"'],
+                         capture_output=True, text=True)
+    return run.stdout.split()
+
+
+check("bash completes the commands",
+      set(complete("mmm", "")) == {"doctor", "sp", "completions", "--version", "--help"})
+check("and narrows by what is typed", complete("mmm", "do") == ["doctor"])
+check("sp has its commands", set(complete("mmm", "sp", "")) == {n for n, _ in cli.SP_COMMANDS})
+check("only shuffle and repeat take on and off",
+      complete("mmm", "sp", "shuffle", "") == ["on", "off"]
+      and complete("mmm", "sp", "repeat", "o") == ["on", "off"]
+      and complete("mmm", "sp", "next", "") == [])
+check("completions offers the shells", complete("mmm", "completions", "") == ["bash", "zsh"])
+check("the zsh script is valid zsh", subprocess.run(
+    ["zsh", "-n"], input=cli.completions("zsh"), text=True).returncode == 0
+    if shutil.which("zsh") else True)
 
 from mmm_cli import __version__
 check("the changelog names this version",

@@ -2,6 +2,11 @@
 
 All notable changes to mmm. Versions are git tags `vX.Y.Z`.
 
+## [0.7.0] - 2026-12-25
+
+### Added
+- `mmm completions bash` and `mmm completions zsh` print a completion script for `mmm` and `mmm sp`.
+
 ## [0.6.2] - 2026-12-25
 
 ### Changed

@@ -20,6 +20,60 @@ OPTIONAL = (
 )
 
 
+# what mmm sp takes: the commands of sp.sh (tests/test_core.py checks the two agree)
+SP_COMMANDS = (("status", "what is playing"), ("play", "resume, or play a Spotify link"),
+               ("pause", "pause"), ("toggle", "play or pause"), ("next", "skip"),
+               ("prev", "previous track"), ("seek", "jump to a time"), ("vol", "show or set the volume"),
+               ("shuffle", "switch shuffle"), ("repeat", "switch repeat"),
+               ("link", "print a link to the track"), ("open", "open the Spotify app"),
+               ("viz", "spotify_player with its visualizer"), ("help", "list the commands"))
+TOP = (("doctor", "check the setup"), ("sp", "control Spotify"),
+       ("completions", "print the shell completion script"))
+SHELLS = ("bash", "zsh")
+SWITCHES = ("shuffle", "repeat")  # take on or off
+
+
+def completions(shell: str) -> str:
+    """A script for the shell to load: eval "$(mmm completions zsh)"."""
+    top, sp = " ".join(n for n, _ in TOP), " ".join(n for n, _ in SP_COMMANDS)
+    switches = "|".join(SWITCHES)
+    if shell == "bash":
+        return f"""_mmm() {{
+  local cur="${{COMP_WORDS[COMP_CWORD]}}" words=""
+  case "$COMP_CWORD" in
+    1) words="{top} --version --help" ;;
+    2) case "${{COMP_WORDS[1]}}" in
+         sp) words="{sp}" ;;
+         completions) words="{' '.join(SHELLS)}" ;;
+       esac ;;
+    3) [ "${{COMP_WORDS[1]}}" = sp ] && case "${{COMP_WORDS[2]}}" in
+         {switches}) words="on off" ;;
+       esac ;;
+  esac
+  COMPREPLY=($(compgen -W "$words" -- "$cur"))
+}}
+complete -F _mmm mmm
+"""
+    top_items = " ".join(f"'{n}:{d}'" for n, d in TOP)
+    sp_items = " ".join(f"'{n}:{d}'" for n, d in SP_COMMANDS)
+    return f"""#compdef mmm
+_mmm() {{
+  local -a items
+  case "$CURRENT" in
+    2) items=({top_items}); _describe 'command' items ;;
+    3) case "$words[2]" in
+         sp) items=({sp_items}); _describe 'sp command' items ;;
+         completions) items=({' '.join(SHELLS)}); _describe 'shell' items ;;
+       esac ;;
+    4) [[ "$words[2]" == sp ]] && case "$words[3]" in
+         {switches}) items=(on off); _describe 'switch' items ;;
+       esac ;;
+  esac
+}}
+compdef _mmm mmm
+"""
+
+
 def ago(seconds: float) -> str:
     """"5 minutes ago", for how old the saved library is."""
     for unit, size in (("day", 86400), ("hour", 3600), ("minute", 60)):
@@ -74,12 +128,21 @@ def main() -> None:
     if sys.argv[1:2] == ["sp"]:  # everything after it belongs to sp.sh
         sp(sys.argv[2:])
     parser = argparse.ArgumentParser(prog="mmm", description="Multimedia manager for the terminal.")
-    parser.add_argument("command", nargs="?", choices=["doctor", "sp"],
-                        help="doctor: check the setup; sp: control Spotify (mmm sp help)")
+    parser.add_argument("command", nargs="?", choices=["doctor", "sp", "completions"],
+                        help="doctor: check the setup; sp: control Spotify (mmm sp help); "
+                             "completions: print the script for your shell (bash or zsh)")
+    parser.add_argument("shell", nargs="?", choices=SHELLS, help="for completions")
     parser.add_argument("--version", action="version", version=f"mmm {__version__}")
     args = parser.parse_args()
+    if args.shell and args.command != "completions":
+        parser.error("only completions takes a shell")
     if args.command == "doctor":
         raise SystemExit(doctor())
+    if args.command == "completions":
+        if not args.shell:
+            parser.error("completions needs a shell: bash or zsh")
+        sys.stdout.write(completions(args.shell))
+        raise SystemExit(0)
     from .app import Player, sources  # Textual is loaded only for the screen
 
     Player(sources(read_config())).run()
