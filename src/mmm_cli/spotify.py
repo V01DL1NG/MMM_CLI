@@ -28,6 +28,9 @@ class Spotify(AppSource):
     def answers(self):
         return dash.sp("state")[0] == 0
 
+    def owns(self, item):
+        return item.startswith("spotify:")
+
     def state(self):
         problem = self.problem()
         if problem:

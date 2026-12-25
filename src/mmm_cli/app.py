@@ -196,6 +196,7 @@ class View:
         self.section = 0
         self.query = ""
         self.filter = ""  # narrows the list on screen; not kept between visits
+        self.everywhere = False  # the query was asked of every source, not only this one
         self.inside: list = []  # the opened playlists, albums or artists: (id, name)
         self.rows: list = []
         self.polling = False
@@ -216,8 +217,8 @@ KEY_HELP = ((("space", "pause"), ("n b", "skip")),
             (("l", "like"), ("p", "add to playlist")),
             (("x", "remove"), ("c", "new playlist")),
             (("← →", "seek"), ("↑ ↓", "volume")),
-            (("f", "filter list"), ("Esc", "back")),
-            (("q", "quit"), ("?", "this card")))
+            (("f", "filter list"), ("S", "search all")),
+            (("Esc", "back"), ("q", "quit")))
 
 
 class Player(App):
@@ -311,7 +312,8 @@ class Player(App):
         for source, view in zip(self.available, self.views):
             if source.tabs:
                 views[source.name] = {"section": source.tabs[view.section][0],
-                                      "query": view.query, "inside": view.inside, "row": view.row}
+                                      "query": "" if view.everywhere else view.query,
+                                      "inside": view.inside, "row": view.row}
         dash.write_private(SESSION, {"source": self.source.name, "views": views})
 
     def show_source(self) -> None:
@@ -388,6 +390,7 @@ class Player(App):
         view = self.at
         label = self.source.tabs[view.section][1]
         title = (view.inside[-1][1] if view.inside
+                 else "search in all sources" if view.query and view.everywhere
                  else f"search in {self.source.label}" if view.query else label)
         more = f" · filter: {view.filter}" if view.filter else ""
         self.query_one("#rows", dash.Rows).border_title = escape(f"3 {title}{more}")
@@ -412,6 +415,7 @@ class Player(App):
             if again and not inside:
                 source.refresh(section)
             rows = (source.contents(inside) if inside
+                    else self.search_everywhere(query) if query and view.everywhere
                     else source.search(query) if query else source.rows(section))
         except Exception as error:
             rows = [dash.message(dash.clean(error))]
@@ -533,7 +537,7 @@ class Player(App):
             return
         view = self.at
         if event.option_index != view.section:
-            view.section, view.query = event.option_index, ""
+            view.section, view.query, view.everywhere = event.option_index, "", False
             view.inside.clear()
             self.query_one("#search", Input).display = False
             self.load()
@@ -552,7 +556,9 @@ class Player(App):
         row, view = self.highlighted(), self.at
         if not row:
             return
-        if row[1] in dash.OPENABLE:
+        if row[1] in dash.OPENABLE and self.owner(row) is not self.source:
+            self.notify(f"open it in {self.owner(row).label}: press o", markup=False)
+        elif row[1] in dash.OPENABLE:
             view.inside.append((row[0], row[2]))
             self.load()
         else:
@@ -570,7 +576,7 @@ class Player(App):
         if event.input.id != "search":
             return
         view = self.at
-        view.query = event.value.strip()
+        view.query, view.everywhere = event.value.strip(), False
         view.inside.clear()
         self.query_one("#search", Input).display = bool(view.query)
         self.query_one("#rows").focus()
@@ -588,7 +594,7 @@ class Player(App):
             view.inside.pop()
             self.load()
         elif view.query:
-            view.query = ""
+            view.query, view.everywhere = "", False
             self.query_one("#search", Input).display = False
             self.load()
         self.query_one("#rows" if self.source.tabs else "#now").focus()
@@ -648,6 +654,8 @@ class Player(App):
             self.new_playlist()
         elif char == "f":
             self.filter_list()
+        elif char == "S":
+            self.search_all()
         elif char == "o":
             self.next_source()
         elif key in ("tab", "shift+tab"):
@@ -710,10 +718,15 @@ class Player(App):
         # in a playlist or album the app has its own queue; elsewhere the list
         # on screen stands in for one
         has_queue = any(f":{kind}:" in inside for kind in ("playlist", "album"))
+        owner = self.owner(row)
         view.queue = [] if has_queue or row[1] != "track" else [
-            r for r in view.rows if r[0] and r[1] == "track"]
+            r for r in view.rows if r[0] and r[1] == "track" and self.owner(r) is owner]
         view.queued = view.queue.index(row) if row in view.queue else 0
-        self.perform("play", row, inside)
+        self.perform("play", row, inside, owner)
+        if owner is not self.source:  # a result from another source: go where it plays
+            self.remember()
+            self.index = self.available.index(owner)
+            self.show_source()
 
     def step(self, by: int) -> bool:
         """Next or previous in the list a lone track came from, while it plays."""
@@ -750,10 +763,11 @@ class Player(App):
         self.call_from_thread(self.poll)
 
     def show_actions(self) -> None:
-        source, view = self.source, self.at
+        view = self.at
         # from the list: the highlighted row; from elsewhere: what plays
         focus = self.focused.id if self.focused else ""
         row = self.highlighted() if focus == "rows" else None
+        source = self.owner(row) if row else self.source
         inside = view.inside[-1][0] if row and view.inside else ""
         choices = [(key, "", label, "") for key, label in source.actions(row, inside)
                    if key not in ("shuffle", "repeat")
@@ -817,14 +831,16 @@ class Player(App):
             self.notify("liking needs a playing track and the Spotify API", markup=False)
 
     def add_highlighted(self) -> None:
-        source, row, state = self.source, self.track_in_list(), self.at.state
+        row, state = self.track_in_list(), self.at.state
+        source = self.owner(row) if row else self.source
         if "add" not in dict(source.actions(row, "")):
             self.notify("no track to add, or the API is off", markup=False)
             return
         self.pick_playlist(source, row, row[2] if row else state["name"])
 
     def remove_highlighted(self) -> None:
-        source, row, view = self.source, self.track_in_list(), self.at
+        row, view = self.track_in_list(), self.at
+        source = self.owner(row) if row else self.source
         if self.focused and self.focused.id == "rows" and self.on_playlists():
             row = self.highlighted()
             if row and "delete" in dict(source.actions(row, "")):
@@ -841,6 +857,49 @@ class Player(App):
         source, view = self.source, self.at
         return (source.can_create() and bool(source.tabs) and not view.inside and not view.query
                 and source.tabs[view.section][0] == "playlists")
+
+    def owner(self, row) -> Source:
+        """The source a row belongs to: results of a search of all of them are mixed."""
+        for source in self.available:
+            if row and source.owns(row[0]):
+                return source
+        return self.source
+
+    def search_all(self) -> None:
+        view = self.at
+        if not self.source.tabs:
+            return
+        if len(self.available) < 2:
+            self.open_search()  # there is nothing else to search
+            return
+
+        def typed(text) -> None:
+            if not text or view is not self.at:
+                return
+            view.query, view.everywhere = text, True
+            view.inside.clear()
+            search = self.query_one("#search", Input)
+            search.value, search.display = text, True
+            self.query_one("#rows").focus()
+            self.load()
+
+        self.push_screen(Ask("search all sources: words, then Enter", view.query if view.everywhere else ""), typed)
+
+    def search_everywhere(self, query: str) -> list:
+        """What every source finds, one after the other, each row naming its source."""
+        from concurrent.futures import ThreadPoolExecutor
+
+        def one(source) -> list:
+            try:
+                found = source.search(query)
+            except Exception as error:
+                found = [dash.message(dash.clean(error))]
+            return [(uri, kind, name, f"{detail} · {source.label}" if detail else source.label)
+                    if uri else (uri, kind, f"{source.label}: {name}", detail)
+                    for uri, kind, name, detail in found[:25]]
+
+        with ThreadPoolExecutor(max_workers=len(self.available)) as pool:
+            return [row for rows in pool.map(one, list(self.available)) for row in rows]
 
     def filter_list(self) -> None:
         view = self.at

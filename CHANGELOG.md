@@ -2,6 +2,11 @@
 
 All notable changes to mmm. Versions are git tags `vX.Y.Z`.
 
+## [0.10.0] - 2026-12-25
+
+### Added
+- `S` searches every source at once. Each row says where it is from, and plays there.
+
 ## [0.9.0] - 2026-12-25
 
 ### Added

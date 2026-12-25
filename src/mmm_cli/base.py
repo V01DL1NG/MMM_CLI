@@ -23,6 +23,10 @@ class Source:
     autostart = True
     late = ""  # something that came up while loading; told once, by take_late()
 
+    def owns(self, item: str) -> bool:
+        """Whether an item (a row's first field) belongs to this source."""
+        return False
+
     def take_late(self) -> str:
         said, self.late = self.late, ""
         return said

@@ -75,6 +75,9 @@ class Music(AppSource):
     def answers(self):
         return osa("    return player state as string")[0] == 0
 
+    def owns(self, item):
+        return item.startswith("music:")
+
     def state(self):
         problem = self.problem()
         if problem:

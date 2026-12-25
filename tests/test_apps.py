@@ -6,6 +6,12 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 from mmm_cli import browser, core as dash, music
+from mmm_cli.spotify import Spotify
+
+
+def spotify_owns(item):
+    return Spotify(api=False).owns(item)
+
 
 failed = 0
 scratch = tempfile.TemporaryDirectory()
@@ -245,6 +251,11 @@ check("a new playlist's name is an argument, and cleaned",
 calls.clear()
 check("a blank name makes nothing", m.create_playlist(" \x07 ")[0] == 1 and not calls)
 check("nor does a closed Music", fresh(running=False).create_playlist("x")[0] == 1 and not calls)
+
+check("each source owns its own items and no one else's",
+      music.Music().owns(f"music:track:{ID}") and not music.Music().owns("spotify:track:abc")
+      and spotify_owns("spotify:track:abc") and not spotify_owns(f"music:track:{ID}")
+      and not browser.Browser().owns("spotify:track:abc"))
 
 # ── browser ───────────────────────────────────────────────────────────────
 real_which = browser.shutil.which

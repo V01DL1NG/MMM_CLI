@@ -261,6 +261,88 @@ async def late_news():
 asyncio.run(late_news())
 
 
+class Owning(Fake):
+    """A source whose items are named after it, as Spotify's and Music's are."""
+
+    def owns(self, item):
+        return item.startswith(f"{self.name}:")
+
+    def search(self, query):
+        return [(f"{self.name}:t1", "track", f"{query} one", "Band"),
+                (f"{self.name}:alb", "album", f"{query} album", ""),
+                (f"{self.name}:t2", "track", f"{query} two", "")]
+
+    def actions(self, row, inside):
+        return [("like", f"Like in {self.name}")] if row else []
+
+
+async def everywhere():
+    app.SESSION.unlink(missing_ok=True)
+    a, b = Owning("A"), Owning("B")
+    player = app.Player([a, b])
+    async with player.run_test(size=(100, 32)) as pilot:
+        async def press(*keys):
+            await pilot.press(*keys)
+            await pilot.pause(0.5)
+
+        def shown():
+            return [(r[0], r[2], r[3]) for r in player.query_one("#rows").rows]
+
+        await pilot.pause(0.4)
+        await press("S", "x", "enter")
+        rows = shown()
+        check("S searches every source, and each row names its source",
+              [r[0] for r in rows] == ["A:t1", "A:alb", "A:t2", "B:t1", "B:alb", "B:t2"]
+              and rows[0][2] == "Band · A" and rows[1][2] == "A" and rows[3][2] == "Band · B")
+        check("the list is titled for it", "all sources" in player.query_one("#rows").border_title)
+        await press("down", "down", "down", "down", "up")  # B's first track is row 3
+        player.query_one("#rows").highlighted = 3
+        await pilot.pause(0.2)
+        await press("enter")
+        check("Enter plays a result in the source it belongs to, not the one on screen",
+              b.done == [("play", "B:t1")] and not [d for d in a.done if d[0] == "play"])
+        check("and goes to that source", player.source.name == "B")
+        await press("o")
+        check("the results are where they were left", player.source.name == "A" and player.at.query == "x"
+              and player.at.everywhere)
+        player.query_one("#rows").highlighted = 4
+        await pilot.pause(0.2)
+        await press("enter")
+        check("a result that must be opened elsewhere says so, and opens nothing",
+              player.at.inside == [] and player.source.name == "A")
+        player.query_one("#rows").highlighted = 5
+        await pilot.pause(0.2)
+        await press("a")
+        menu = [c[2] for c in player.screen.choices] if isinstance(player.screen, app.Menu) else []
+        check("the menu of a result is its own source's", any("Like in B" in m for m in menu))
+        await press("escape")
+        await press("escape")
+        check("Esc leaves the results", player.at.query == "" and not player.at.everywhere
+              and shown() == [("A:one", "A one", "")])
+        await press("slash", "y", "enter")
+        check("an ordinary search is of this source only",
+              [r[0] for r in shown()] == ["A:t1", "A:alb", "A:t2"] and not player.at.everywhere)
+        await press("S", "escape")
+        check("Esc in the box cancels", player.at.query == "y")
+        a.search = lambda query: (_ for _ in ()).throw(RuntimeError("boom"))
+        await press("S", "z", "enter")
+        names = [r[2] for r in player.query_one("#rows").rows]
+        check("a source that fails is named, and the others still answer",
+              "A: boom" in names and "z one" in names)
+
+    solo = Owning("A")
+    player = app.Player([solo])
+    async with player.run_test(size=(100, 32)) as pilot:
+        await pilot.pause(0.4)
+        await pilot.press("S")
+        await pilot.pause(0.3)
+        check("with one source, S is the ordinary search", player.focused.id == "search"
+              and not player.at.everywhere)
+
+
+asyncio.run(everywhere())
+
+
 class Editable(Fake):
     def can_create(self):
         return True

@@ -40,10 +40,15 @@ keys. A `▶` marks what plays, a `♥` a liked song, and `›` something Enter 
 | play something | `3`, `↑↓`, `Enter` |
 | open a playlist, album or artist, and go back | `Enter`, then `Esc` |
 | search | `/`, type, `Enter`; `Esc` leaves the results |
+| search every source at once | `S`, type, `Enter`; rows say where they are from; `Esc` leaves |
 | narrow the list to some words | `f`, type, `Enter`; `Esc` clears it |
 | switch between Spotify, Music and the browser | `o` |
 | see what else can be done (copy link, random liked song) | `a` |
 | quit | `q` |
+
+Results from another source play there, and mmm goes to that source. An album or artist from
+another source is opened there (`o`). A source that is closed or has no search says so in one
+row and does not stop the rest. With only one source, `S` is the same as `/`.
 
 ## Likes and playlists (Spotify with `spotify = "api"`)
 
