@@ -111,7 +111,11 @@ def token_request(form: dict) -> tuple[int, dict]:
     return status, data if isinstance(data, dict) else {}
 
 
-class Listener(http.server.HTTPServer):
+class Listener(http.server.ThreadingHTTPServer):
+    """One thread per connection, so a client that connects and says nothing cannot hold up
+    the sign-in's deadline or the real callback."""
+    daemon_threads = True
+    block_on_close = False  # closing does not wait for such a client
     state = ""
     result: dict | None = None
 
@@ -120,6 +124,7 @@ class Callback(http.server.BaseHTTPRequestHandler):
     """Takes the one request the browser makes after sign-in, and no other."""
 
     server: Listener
+    timeout = 2  # seconds a client may be silent before it is dropped
 
     def log_message(self, *args) -> None:
         pass  # the address carries the sign-in code: keep it out of any output

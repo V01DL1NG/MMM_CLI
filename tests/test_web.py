@@ -5,6 +5,7 @@ import socket
 import sys
 import tempfile
 import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -421,6 +422,36 @@ check("the token is saved for you alone, with the time of the sign-in",
 check("the sign-in address is shown, but never the token",
       any("accounts.spotify.com/authorize" in line for line in said)
       and not any("new-access" in line or "thecode" in line for line in said))
+
+# a local program that connects and says nothing must not hold up the sign-in
+web.forget_token()
+reset()
+give("POST", "TOKEN", 200, {"access_token": "a2", "refresh_token": "r2", "expires_in": 3600})
+silent = []
+
+
+def stalled_then_real(url):
+    mute = socket.create_connection(("127.0.0.1", web.PORT), timeout=5)
+    silent.append(mute)
+    browser("code=ok&state=STATE")(url)
+
+
+started = time.monotonic()
+done, why = web.login(CID, say=lambda _: None, opener=stalled_then_real, timeout=10)
+took = time.monotonic() - started
+check("a silent connection does not block the real callback", done and took < 5)
+for mute in silent:
+    mute.close()
+reset()
+silent.clear()
+started = time.monotonic()
+done, why = web.login(CID, say=lambda _: None,
+                      opener=lambda url: silent.append(socket.create_connection(("127.0.0.1", web.PORT), timeout=5)),
+                      timeout=1.5)
+took = time.monotonic() - started
+check("and with only a silent one, the deadline still holds", not done and "no answer" in why and took < 4)
+for mute in silent:
+    mute.close()
 
 web.forget_token()
 reset()
