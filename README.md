@@ -1,9 +1,22 @@
-# MMM_CLI
+# mmm
 
-Multimedia manager for the terminal (macOS): Spotify, Apple Music and what a browser plays.
+[![test](https://github.com/V01DL1NG/MMM_CLI/actions/workflows/test.yml/badge.svg)](https://github.com/V01DL1NG/MMM_CLI/actions/workflows/test.yml)
+[![licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
+![macOS](https://img.shields.io/badge/macOS-only-lightgrey.svg)
+![python 3.9+](https://img.shields.io/badge/python-3.9%2B-blue.svg)
+
+**One terminal player for Spotify, Apple Music and whatever your browser is playing** (macOS).
 Each source is separate. The command is `mmm`.
 
-[Handbook](docs/HANDBOOK.md) · [Changelog](CHANGELOG.md)
+- A single screen with playback, search, your library and playlists, driven by the keyboard.
+- Works with the apps you already use: it controls them, it does not replace them. Nothing to
+  sign in to for basic Spotify and Music control.
+- Fits a tmux popup, and `mmm now` prints one line about what plays, for a status bar.
+- No telemetry and no account of ours. By default it sends nothing over the network; with
+  `spotify = "web"` it talks to Spotify's own API and nowhere else ([Privacy](#privacy)).
+- Small, tested (Python 3.9 and later, no network in the tests) and MIT licensed.
+
+[Handbook](docs/HANDBOOK.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
 
 ## Requirements
 
@@ -110,7 +123,7 @@ used last.
 
 ```bash
 for t in core spotify web apps player; do .venv/bin/python tests/test_$t.py; done
-bash tests/test-sp.sh; bash tests/test-install.sh
+bash tests/test-sp.sh; bash tests/test-install.sh; bash tests/test-open-source.sh
 ```
 
 Each prints a ✓ or ✗ per check, and exits 1 if one fails. Nothing real is asked: Spotify, Music
@@ -122,6 +135,11 @@ GitHub Actions runs the tests on every push to `main` and every pull request, an
 When `__version__` changes on `main` and the tests pass, it is tagged `vX.Y.Z`. Dependabot
 proposes updates weekly. A patch update of a Python package is merged by itself when the
 tests pass, and released as a new patch version; other updates wait for review.
+
+## Contributing and security
+
+Issues and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). To report a
+vulnerability, see [SECURITY.md](SECURITY.md) (privately, not as an issue).
 
 ## Licence
 

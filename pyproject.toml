@@ -8,8 +8,25 @@ dynamic = ["version"]
 description = "Multimedia manager for the terminal (macOS)"
 readme = "README.md"
 license = { file = "LICENSE" }
+authors = [{ name = "V01DL1NG" }]
+keywords = ["spotify", "apple-music", "music-player", "tui", "terminal", "macos", "tmux"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Environment :: Console",
+  "Intended Audience :: End Users/Desktop",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: MacOS",
+  "Programming Language :: Python :: 3",
+  "Topic :: Multimedia :: Sound/Audio :: Players",
+]
 requires-python = ">=3.9"
 dependencies = ["textual==8.2.8"]
+
+[project.urls]
+Homepage = "https://github.com/V01DL1NG/MMM_CLI"
+Issues = "https://github.com/V01DL1NG/MMM_CLI/issues"
+Changelog = "https://github.com/V01DL1NG/MMM_CLI/blob/main/CHANGELOG.md"
+Security = "https://github.com/V01DL1NG/MMM_CLI/security/policy"
 
 [project.scripts]
 mmm = "mmm_cli.cli:main"

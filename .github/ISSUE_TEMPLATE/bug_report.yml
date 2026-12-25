@@ -1,0 +1,37 @@
+name: Bug report
+description: Something does not work as the README or handbook says
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks. Please do not paste tokens, Client IDs or anything you want to keep private.
+        Read the `mmm doctor` output before you paste it and remove what you do not want public.
+  - type: input
+    id: version
+    attributes:
+      label: mmm version
+      description: Output of `mmm --version`
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS and Python
+      placeholder: macOS 15, Python 3.12
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: Which source (Spotify, Music, browser), which setting (`spotify = "api"`), which key.
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of `mmm doctor`
+      render: text
+    validations:
+      required: true
