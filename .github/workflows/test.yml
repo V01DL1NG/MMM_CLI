@@ -1,7 +1,8 @@
 name: test
 
 # push or pull request: test. main with a new __version__: tag it.
-# A patch update from Dependabot: merge, then run again with bump=true.
+# A patch update from Dependabot: merge, then run again with bump=true. The new version
+# goes to main through a pull request, like any change: main takes no direct push.
 on:
   push:
     branches: [main]
@@ -23,23 +24,58 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # picks the commit that is tested and, on main, released
-  prepare:
+  # bump=true: raise the patch version in a pull request, test that commit, merge it, and
+  # run again on main, which tags and publishes it. The tests are started by hand on the
+  # branch because a pull request opened with this workflow's token starts no run itself.
+  bump:
+    if: inputs.bump && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
+      actions: write
       contents: write
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Open the pull request, wait for its tests, merge it
+        run: |
+          set -euo pipefail
+          version=$(python3 .github/bump.py)
+          branch="release/v$version"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git commit -m "chore: release $version" src/mmm_cli/__init__.py CHANGELOG.md
+          git push origin "$branch"
+          sha=$(git rev-parse HEAD)
+          gh pr create --base main --head "$branch" --title "chore: release $version" \
+            --body "Patch version for a dependency update. The tests run on this commit before it is merged."
+          gh workflow run test.yml --ref "$branch"
+          run=""
+          for _ in $(seq 1 30); do
+            run=$(gh run list --workflow test.yml --branch "$branch" --event workflow_dispatch \
+              --json databaseId,headSha --jq "[.[] | select(.headSha == \"$sha\")][0].databaseId // empty")
+            [ -n "$run" ] && break
+            sleep 10
+          done
+          [ -n "$run" ] || { echo "the tests did not start" >&2; exit 1; }
+          gh run watch "$run" --exit-status --interval 20
+          gh pr merge "$branch" --squash --delete-branch --match-head-commit "$sha"
+          # a merge made with this token starts no run by itself
+          gh workflow run test.yml --ref main
+
+  # picks the commit that is tested and, on main, released
+  prepare:
+    if: ${{ !inputs.bump }}
+    runs-on: ubuntu-latest
     outputs:
       sha: ${{ steps.pick.outputs.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - name: Raise the patch version
-        if: inputs.bump && github.ref == 'refs/heads/main'
-        run: |
-          version=$(python3 .github/bump.py)
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -m "chore: release $version" src/mmm_cli/__init__.py CHANGELOG.md
-          git push
+        with:
+          persist-credentials: false
       - id: pick
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
