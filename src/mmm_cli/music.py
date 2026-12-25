@@ -85,7 +85,13 @@ class Music(AppSource):
             return None, problem
         code, out, error = osa('''    if (player state as string) is "stopped" then return "stopped"
     set t to current track
-    return (player state as string) & linefeed & my clean(name of t) & linefeed & my clean(artist of t) & linefeed & my clean(album of t) & linefeed & (player position as string) & linefeed & (duration of t as string) & linefeed & (sound volume as string) & linefeed & (shuffle enabled as string) & linefeed & (song repeat as string) & linefeed & (persistent ID of t) & linefeed & («property pLov» of t as string)''')
+    set pid to ""
+    set fav to "false"
+    try -- these two must never stop the title from showing
+      set pid to persistent ID of t
+      set fav to («property pLov» of t as string)
+    end try
+    return (player state as string) & linefeed & my clean(name of t) & linefeed & my clean(artist of t) & linefeed & my clean(album of t) & linefeed & (player position as string) & linefeed & (duration of t as string) & linefeed & (sound volume as string) & linefeed & (shuffle enabled as string) & linefeed & (song repeat as string) & linefeed & pid & linefeed & fav''')
         f = out.split("\n")
         if code or len(f) < 9:
             self.current = None

@@ -169,6 +169,11 @@ reply[0] = (0, f"playing\nS\nB\nA\n1\n2\n3\nfalse\noff\n{TR}\ntrue", "")
 s = m.state()[0]
 check("state has the playing track's id and whether it is a favorite",
       (s["uri"], s["liked"]) == (f"music:track:{TR}", True))
+calls.clear()
+m.state()
+check("the id and the favorite flag are read inside a try, so they cannot stop the title",
+      "try" in calls[-1][2].split("set t to current track")[1].split("return (player state")[0]
+      and "set pid to persistent ID of t" in calls[-1][2])
 reply[0] = (0, f"playing\nS\nB\nA\n1\n2\n3\nfalse\noff\n$(x)\nfalse", "")
 s = m.state()[0]
 check("a made-up id is not kept, and false is not a favorite", (s["uri"], s["liked"]) == ("", False))

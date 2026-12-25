@@ -2,6 +2,11 @@
 
 All notable changes to mmm. Versions are git tags `vX.Y.Z`.
 
+## [0.10.1] - 2026-12-25
+
+### Changed
+- Music: a track whose id or favorite flag cannot be read no longer hides what plays.
+
 ## [0.10.0] - 2026-12-25
 
 ### Added
