@@ -6,6 +6,8 @@ All notable changes to mmm. Versions are git tags `vX.Y.Z`.
 
 ### Added
 - `mmm completions bash` and `mmm completions zsh` print a completion script for `mmm` and `mmm sp`.
+- `mmm now` prints one line about what plays, for tmux or a status bar (`--format`, `--max`). It
+  prints nothing and exits 1 when nothing plays.
 
 ## [0.6.2] - 2026-12-25
 

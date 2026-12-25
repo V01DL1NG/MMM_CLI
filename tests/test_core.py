@@ -169,7 +169,8 @@ def complete(*words):
 
 
 check("bash completes the commands",
-      set(complete("mmm", "")) == {"doctor", "sp", "completions", "--version", "--help"})
+      set(complete("mmm", "")) == {n for n, _ in cli.TOP} | {"--version", "--help"}
+      and {"doctor", "sp", "now", "completions"} <= set(complete("mmm", "")))
 check("and narrows by what is typed", complete("mmm", "do") == ["doctor"])
 check("sp has its commands", set(complete("mmm", "sp", "")) == {n for n, _ in cli.SP_COMMANDS})
 check("only shuffle and repeat take on and off",
@@ -180,6 +181,45 @@ check("completions offers the shells", complete("mmm", "completions", "") == ["b
 check("the zsh script is valid zsh", subprocess.run(
     ["zsh", "-n"], input=cli.completions("zsh"), text=True).returncode == 0
     if shutil.which("zsh") else True)
+
+class Stand:
+    def __init__(self, label, state):
+        self.label, self.given = label, state
+
+    def state(self):
+        if isinstance(self.given, Exception):
+            raise self.given
+        return self.given, "why not"
+
+
+def song(**more):
+    return {"playing": True, "name": "Song", "artist": "Band", "album": "Rec", "position": 72,
+            "length": 209, **more}
+
+
+check("nothing plays: no line", cli.now_line([Stand("A", None), Stand("B", None)]) == "")
+check("the default line", cli.now_line([Stand("A", song())]) == "▶ Song · Band")
+check("a paused track shows the pause icon",
+      cli.now_line([Stand("A", song(playing=False))]) == "❚❚ Song · Band")
+check("a source that plays beats one that is paused, and the first that plays wins",
+      cli.now_line([Stand("A", song(playing=False)), Stand("B", song(name="Two")),
+                    Stand("C", song(name="Three"))], "{source} {name}") == "B Two")
+check("with only paused ones, the first is shown",
+      cli.now_line([Stand("A", song(playing=False, name="One")),
+                    Stand("B", song(playing=False, name="Two"))], "{name}") == "One")
+check("a source that fails is skipped",
+      cli.now_line([Stand("A", RuntimeError("boom")), Stand("B", song())], "{name}") == "Song")
+check("every field can be used",
+      cli.now_line([Stand("Music", song())],
+                   "{status} {source} {name} {artist} {album} {position}/{length}")
+      == "playing Music Song Band Rec 1:12/3:29")
+check("a word that is not a field stays as typed, braces too",
+      cli.now_line([Stand("A", song())], "{name} {nope} {0} {}") == "Song {nope} {0} {}")
+check("a long line is cut with an ellipsis, a short one is not",
+      cli.now_line([Stand("A", song(name="x" * 50))], "{name}", 10) == "x" * 9 + "…"
+      and cli.now_line([Stand("A", song())], "{name}", 10) == "Song")
+check("names from outside cannot send codes to the terminal",
+      "\x1b" not in cli.now_line([Stand("A", song(name="a\x1b[2Jb"))], "{name}"))
 
 from mmm_cli import __version__
 check("the changelog names this version",

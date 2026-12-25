@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import shutil
 import sys
 import time
@@ -28,6 +29,7 @@ SP_COMMANDS = (("status", "what is playing"), ("play", "resume, or play a Spotif
                ("link", "print a link to the track"), ("open", "open the Spotify app"),
                ("viz", "spotify_player with its visualizer"), ("help", "list the commands"))
 TOP = (("doctor", "check the setup"), ("sp", "control Spotify"),
+       ("now", "one line about what plays"),
        ("completions", "print the shell completion script"))
 SHELLS = ("bash", "zsh")
 SWITCHES = ("shuffle", "repeat")  # take on or off
@@ -72,6 +74,36 @@ _mmm() {{
 }}
 compdef _mmm mmm
 """
+
+
+NOW_FORMAT = "{icon} {name} · {artist}"
+NOW_FIELDS = "icon status source name artist album position length"
+
+
+def now_line(sources: list, fmt: str = NOW_FORMAT, limit: int = 0) -> str:
+    """One line about what plays, for a status bar; "" when nothing does. A source
+    that plays beats one that is paused. Nothing is started to find out."""
+    from .core import clean, clock
+    found = None
+    for source in sources:
+        try:
+            state = source.state()[0]
+        except Exception:
+            continue
+        if state and (found is None or state["playing"] and not found[1]["playing"]):
+            found = (source, state)
+        if state and state["playing"]:
+            break
+    if not found:
+        return ""
+    source, s = found
+    values = {"icon": "▶" if s["playing"] else "❚❚", "status": "playing" if s["playing"] else "paused",
+              "source": source.label, "name": s["name"], "artist": s["artist"], "album": s["album"],
+              "position": clock(s["position"]), "length": clock(s["length"])}
+    # only the known {words}; anything else, braces included, stays as typed
+    line = clean(re.sub(r"\{(\w+)\}", lambda m: values.get(m[1], m[0]), fmt))
+    line = re.sub(r" +", " ", line).strip()
+    return line if limit < 2 or len(line) <= limit else line[:limit - 1].rstrip() + "…"
 
 
 def ago(seconds: float) -> str:
@@ -128,16 +160,27 @@ def main() -> None:
     if sys.argv[1:2] == ["sp"]:  # everything after it belongs to sp.sh
         sp(sys.argv[2:])
     parser = argparse.ArgumentParser(prog="mmm", description="Multimedia manager for the terminal.")
-    parser.add_argument("command", nargs="?", choices=["doctor", "sp", "completions"],
+    parser.add_argument("command", nargs="?", choices=["doctor", "sp", "now", "completions"],
                         help="doctor: check the setup; sp: control Spotify (mmm sp help); "
+                             "now: one line about what plays, for a status bar; "
                              "completions: print the script for your shell (bash or zsh)")
     parser.add_argument("shell", nargs="?", choices=SHELLS, help="for completions")
+    parser.add_argument("--format", default=NOW_FORMAT, metavar="TEXT",
+                        help=f"for now: with {{{'}, {'.join(NOW_FIELDS.split())}}} (default: {NOW_FORMAT})")
+    parser.add_argument("--max", type=int, default=0, metavar="N",
+                        help="for now: cut the line to N characters")
     parser.add_argument("--version", action="version", version=f"mmm {__version__}")
     args = parser.parse_args()
     if args.shell and args.command != "completions":
         parser.error("only completions takes a shell")
     if args.command == "doctor":
         raise SystemExit(doctor())
+    if args.command == "now":
+        from .app import sources
+        line = now_line(sources(read_config()), args.format, args.max)
+        if line:
+            print(line)
+        raise SystemExit(0 if line else 1)
     if args.command == "completions":
         if not args.shell:
             parser.error("completions needs a shell: bash or zsh")

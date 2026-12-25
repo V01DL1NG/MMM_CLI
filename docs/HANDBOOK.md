@@ -12,6 +12,10 @@ mmm
 Tab completion for `mmm` and `mmm sp`: `eval "$(mmm completions zsh)"` in `~/.zshrc` (after
 `compinit`), or `source <(mmm completions bash)` in `~/.bashrc`.
 
+For a status bar: `mmm now` prints one line about what plays, and nothing (exit 1) when nothing
+does. `--format` takes `{icon} {status} {source} {name} {artist} {album} {position} {length}`, and
+`--max 40` cuts the line. In tmux: `set -g status-right '#(mmm now --max 50)'`.
+
 macOS asks once to let your terminal control Spotify or Music. If you refused, allow it under
 System Settings > Privacy & Security > Automation.
 
