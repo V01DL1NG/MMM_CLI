@@ -368,6 +368,11 @@ class Webish(Fake):
         self.done.append((key, row and row[0], extra and extra[0]))
         return 0, "", ""
 
+    shown_devices = [("d" * 40, "device", "Mac", "Computer · playing"), ("e" * 40, "device", "Phone", "Smartphone")]
+
+    def devices(self):
+        return self.shown_devices
+
 
 async def web_keys():
     app.SESSION.unlink(missing_ok=True)
@@ -403,10 +408,27 @@ async def web_keys():
         await press("a", "enter", "escape")
         check("Esc in the name box renames nothing", source.done == [])
 
+        source.done.clear()
+        await press("d")
+        check("d lists the devices", isinstance(player.screen, app.Menu) and player.screen.choices == source.shown_devices)
+        await press("down", "enter")
+        check("choosing one moves playback there", source.done == [("device", "e" * 40, None)])
+        source.done.clear()
+        await press("d", "escape")
+        check("Esc chooses nothing", source.done == [])
+        source.shown_devices = []
+        await press("d")
+        check("with no device, it says to open Spotify on one", not isinstance(player.screen, app.Menu)
+              and any("no device" in n.message for n in player._notifications))
+
     plain = Fake("E")
     player = app.Player([plain])
     async with player.run_test(size=(100, 32)) as pilot:
         await pilot.pause(0.4)
+        await pilot.press("d")
+        await pilot.pause(0.4)
+        check("without a source that can, d only says so",
+              any("choosing a device" in n.message for n in player._notifications))
         await pilot.press("Q")
         await pilot.pause(0.4)
         check("without a source that can, Q only says so", plain.done == []

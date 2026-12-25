@@ -103,7 +103,7 @@ used last.
 | anywhere | `space` pause, `n`/`b` skip, `s` shuffle, `r` repeat, `/` search, `S` search every source, `a` actions, `o` source, `1` `2` `3` panel, `?` all keys, `q` quit |
 | now playing | hold `←→` to seek, `↑↓` for volume |
 | a list | `f` filter by words, `Esc` clears it |
-| a track | `l` like or unlike (what plays; with `spotify = "web"`, the highlighted track), `p` add to a playlist, `x` remove from the open one, `Q` add to the queue (`web`) |
+| a track | `l` like or unlike (what plays; with `spotify = "web"`, the highlighted track), `p` add to a playlist, `x` remove from the open one, `Q` add to the queue (`web`), `d` choose the device to play on (`web`) |
 | Playlists | `c` new private playlist, `a` then Rename (`web`) |
 
 ## Tests

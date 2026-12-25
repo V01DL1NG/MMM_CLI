@@ -228,8 +228,8 @@ KEY_HELP = ((("space", "pause"), ("n b", "skip")),
             (("x", "remove"), ("c", "new playlist")),
             (("← →", "seek"), ("↑ ↓", "volume")),
             (("f", "filter list"), ("S", "search all")),
-            (("Q", "add to queue"), ("Esc", "back")),
-            (("q", "quit"), ("?", "this card")))
+            (("Q", "add to queue"), ("d", "device")),
+            (("Esc", "back"), ("q", "quit")))
 
 
 class Player(App):
@@ -669,6 +669,8 @@ class Player(App):
             self.search_all()
         elif char == "Q":
             self.queue_highlighted()
+        elif char == "d":
+            self.fetch_devices(self.source)
         elif char == "o":
             self.next_source()
         elif key in ("tab", "shift+tab"):
@@ -869,6 +871,24 @@ class Player(App):
             return
         self.perform("queue", row, None, source)
 
+    @work(thread=True, group="devices")
+    def fetch_devices(self, source: Source) -> None:
+        rows = source.devices()
+        self.call_from_thread(self.show_devices, source, rows)
+
+    def show_devices(self, source: Source, rows) -> None:
+        if rows is None:
+            self.notify('choosing a device needs spotify = "web"', markup=False)
+        elif not rows:
+            self.notify(source.take_late() or "no device found: open Spotify on one", severity="warning",
+                        markup=False)
+        else:
+            def chosen(row) -> None:
+                if row:
+                    self.perform("device", row, None, source)
+
+            self.push_screen(Menu("play on", rows), chosen)
+
     def rename_playlist(self, source, row) -> None:
         def named(name) -> None:
             if name and name != row[2]:
@@ -997,7 +1017,7 @@ class Player(App):
         result = source.act(key, row, extra)
         said = {"link": "link copied", "like": "added to Liked", "unlike": "removed from Liked",
                 "add": "added", "delete": "playlist removed", "queue": "added to the queue",
-                "rename": "renamed"}.get(key, "removed" if key.startswith("remove:") else "")
+                "rename": "renamed", "device": "playing there now"}.get(key, "removed" if key.startswith("remove:") else "")
         self.report(result, said)
         if dash.closing.is_set():
             return

@@ -24,6 +24,10 @@ class Source:
     late = ""  # something that came up while loading; told once, by take_late()
     row_likes = False  # whether l acts on the highlighted row; else on what plays
 
+    def devices(self) -> list | None:
+        """Where it can play, as rows; None when the source cannot choose."""
+        return None
+
     def owns(self, item: str) -> bool:
         """Whether an item (a row's first field) belongs to this source."""
         return False

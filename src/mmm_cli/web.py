@@ -31,6 +31,7 @@ SCOPES = ("user-read-playback-state user-modify-playback-state user-library-read
 TOKEN = Path.home() / ".cache/mmm/web-token.json"
 REFRESH_LIFE = 180 * 86400  # Spotify ends a sign-in after this, whatever is done
 CLIENT_ID = re.compile(r"[0-9a-fA-F]{32}")
+DEVICE = re.compile(r"[A-Za-z0-9]{8,64}")
 CAP = 500  # rows kept of one part of the library: Spotify limits how often it can be asked
 NOT_SIGNED_IN = "sign in first: run: mmm login"
 now = time.time  # replaced in tests
@@ -198,6 +199,7 @@ class Web:
     queue = True       # Q adds to the queue
     row_likes = True   # l can act on the highlighted row
     rename = True
+    can_choose_device = True
     cycles_repeat = False  # the app's own repeat is used
 
     def __init__(self, client_id: str) -> None:
@@ -424,6 +426,27 @@ class Web:
         else:
             return 1, "", "that cannot be played from here"
         return self._done(self.call("PUT", "/me/player/play", None, body)[0], 200, 202, 204)
+
+    def devices(self) -> list | None:
+        """Where Spotify can play, as rows (id, "device", name, what it is); None when not known."""
+        status, data = self.call("GET", "/me/player/devices")
+        items = data.get("devices") if isinstance(data, dict) else None
+        if status != 200 or not isinstance(items, list):
+            return None
+        rows = []
+        for item in items:
+            if not isinstance(item, dict) or item.get("is_restricted") or \
+                    not DEVICE.fullmatch(str(item.get("id") or "")):
+                continue  # a restricted device takes no commands
+            kind = dash.clean(item.get("type") or "device")
+            rows.append((str(item["id"]), "device", dash.clean(item.get("name") or kind),
+                         kind + (" · playing" if item.get("is_active") else "")))
+        return rows
+
+    def transfer(self, device: str) -> tuple[int, str, str]:
+        if not DEVICE.fullmatch(device):
+            return 1, "", "not a device"
+        return self._done(self.call("PUT", "/me/player", None, {"device_ids": [device]})[0], 200, 202, 204)
 
     def queue_add(self, uri: str) -> tuple[int, str, str]:
         if not (dash.URI.fullmatch(uri) and uri.startswith("spotify:track:")):

@@ -372,6 +372,33 @@ check("removing a playlist leaves your library, and a rename changes its details
 check("only a playlist is removed or renamed", w.delete_playlist(T1)[0] == 1
       and w.rename_playlist(T1, "x")[0] == 1 and w.rename_playlist(PL, " ")[0] == 1 and len(requests()) == 2)
 
+# ── devices ───────────────────────────────────────────────────────────────
+DEV = "a" * 40
+reset()
+give("GET", "/me/player/devices", 200, {"devices": [
+    {"id": DEV, "name": "My\x1b[2J Mac", "type": "Computer", "is_active": True, "is_restricted": False},
+    {"id": "b" * 40, "name": "Phone", "type": "Smartphone", "is_active": False},
+    {"id": "c" * 40, "name": "Locked speaker", "type": "Speaker", "is_restricted": True},
+    {"id": "$(rm)", "name": "Bad id", "type": "Speaker"}, {"id": None, "name": "No id"}, "junk"]})
+rows = w.devices()
+check("devices are rows, with what they are and which one plays",
+      rows == [(DEV, "device", "My [2J Mac", "Computer · playing"), ("b" * 40, "device", "Phone", "Smartphone")])
+check("a restricted device, a bad id and junk are left out", len(rows) == 2)
+reset()
+give("GET", "/me/player/devices", 200, {"devices": []})
+check("no device is an empty list, not a failure", w.devices() == [])
+reset()
+give("GET", "/me/player/devices", 429, None, {"Retry-After": "4"})
+check("a failure is None, with the reason", w.devices() is None and "in 4s" in w.problem)
+reset()
+give("PUT", "/me/player", 204)
+check("playback moves to a device by its id", w.transfer(DEV) == (0, "", "")
+      and requests()[0][3] == {"device_ids": [DEV]})
+check("a made-up id is not sent", w.transfer("$(x)")[0] == 1 and w.transfer("")[0] == 1 and len(requests()) == 1)
+reset()
+give("PUT", "/me/player", 404, None)
+check("a device that has gone says so", "no active device" in w.transfer(DEV)[2])
+
 # ── signing in, with a real local server ─────────────────────────────────
 with socket.socket() as probe:
     probe.bind(("127.0.0.1", 0))

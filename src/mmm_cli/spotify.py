@@ -13,6 +13,7 @@ class CliBackend:
     """What spotify_player gives: the library, search, likes and playlists."""
 
     queue = False       # spotify_player cannot add to the queue
+    can_choose_device = False
     row_likes = False   # it likes the playing track only
     rename = False
     cycles_repeat = True
@@ -65,6 +66,15 @@ class Spotify(AppSource):
         self.loaded_at = 0.0
         self.current: dict | None = None
         self.repeat_mode = ""  # "track" or "context", once the API has said
+
+    def devices(self):
+        if not (self.api and self.backend.can_choose_device):
+            return None
+        rows = self.backend.devices()
+        if rows is None:
+            self.late = self.backend.problem or "Spotify did not answer"
+            return []
+        return rows
 
     @property
     def row_likes(self):  # the Web API can like any track; spotify_player, only the playing one
@@ -260,6 +270,12 @@ class Spotify(AppSource):
             return self.control(key)
         if not target:
             return 1, "", "nothing to do that with"
+        if key == "device":
+            if not (self.api and self.backend.can_choose_device):
+                return 1, "", "choosing a device needs spotify = web"
+            if not target or not target[0]:
+                return 1, "", "no device chosen"
+            return self.backend.transfer(target[0])
         if key == "play":
             return self.play(target[0], extra or "")
         if key == "link":

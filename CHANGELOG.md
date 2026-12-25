@@ -2,6 +2,11 @@
 
 All notable changes to mmm. Versions are git tags `vX.Y.Z`.
 
+## [0.12.0] - 2026-12-25
+
+### Added
+- `d` (with `spotify = "web"`) lists the devices Spotify can play on and moves playback to the one you choose.
+
 ## [0.11.0] - 2026-12-25
 
 ### Added

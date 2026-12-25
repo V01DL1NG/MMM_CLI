@@ -177,6 +177,7 @@ class Stand:
 
     def __init__(self):
         self.done, self.play_result, self.library_answer = [], (0, "", ""), []
+        self.device_rows = [("d" * 40, "device", "Mac", "Computer · playing")]
 
     def signed_in(self):
         return True
@@ -198,6 +199,15 @@ class Stand:
 
     def rename_playlist(self, playlist, name):
         self.done.append(("rename", playlist, name))
+        return 0, "", ""
+
+    can_choose_device = True
+
+    def devices(self):
+        return self.device_rows
+
+    def transfer(self, device):
+        self.done.append(("transfer", device))
         return 0, "", ""
 
     def new_playlist(self, name):
@@ -267,6 +277,20 @@ s = Spotify(api=True, backend=backend)
 s.rows("playlists")
 check("the rate limit is told in Spotify's own words, once",
       "try again in 42s" in s.take_late() and s.take_late() == "")
+
+backend.done.clear()
+s = Spotify(api=True, backend=backend)
+check("the devices come from the backend", s.devices() == backend.device_rows)
+s.act("device", ("d" * 40, "device", "Mac", ""), None)
+check("choosing one moves playback to its id", backend.done == [("transfer", "d" * 40)])
+check("with no device chosen, nothing moves", s.act("device", None, None)[0] == 1 and len(backend.done) == 1)
+backend.device_rows = None
+backend.problem = "Spotify says too many requests: try again in 8s"
+check("when Spotify did not answer, there is no list and the reason is kept",
+      s.devices() == [] and "in 8s" in s.take_late())
+check("without the Web API the source cannot choose a device",
+      Spotify(api=True).devices() is None and Spotify(api=False, backend=backend).devices() is None
+      and Spotify(api=True).act("device", ("d" * 40, "device", "Mac", ""), None)[0] == 1)
 
 calls.clear()
 s = Spotify(api=True, backend=backend)

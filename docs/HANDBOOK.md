@@ -90,6 +90,7 @@ It needs Spotify Premium, and it adds:
 - `Q` adds the highlighted track (or else the playing one) to the end of your queue.
 - `l` likes or unlikes the **highlighted** track, not only the one that plays.
 - `a` on a playlist offers **Rename…**.
+- `d` lists the devices Spotify can play on (this Mac, a phone, a speaker) and moves playback to the one you pick.
 - When Spotify limits requests, the message says for how long ("try again in 42s").
 
 What it cannot do, because Spotify's API does not offer it: clear the queue, put a track *next*
