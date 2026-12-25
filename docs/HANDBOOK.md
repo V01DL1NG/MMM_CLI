@@ -93,7 +93,7 @@ when you press `1` and then `Enter`.
 | anything unexpected | `mmm doctor` |
 | "did not answer. Allow this terminal…" | the Automation setting above |
 | "sign in first" | `spotify_player authenticate` |
-| the library is empty or old | it is fetched at most once an hour, because Spotify limits requests |
+| the library is empty or old | it is fetched at most once an hour, because Spotify limits requests; `mmm doctor` says when it was last fetched |
 | nothing for the browser | play something in it; another app may be the current media source |
 
 ## Files mmm keeps

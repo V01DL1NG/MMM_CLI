@@ -2,6 +2,11 @@
 
 All notable changes to mmm. Versions are git tags `vX.Y.Z`.
 
+## [0.6.1] - 2026-12-25
+
+### Changed
+- `mmm doctor` says whether Spotify and Music are running, and how old the saved library is.
+
 ## [0.6.0] - 2026-12-25
 
 ### Added

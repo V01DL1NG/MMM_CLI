@@ -134,6 +134,12 @@ local.write_text("")
 check("what is not understood is reported, and a bad value means off",
       config.read_config(base, local, problems=problems)["music"] == "off" and len(problems) == 2)
 
+from mmm_cli import cli
+check("a library age is told in the largest whole unit",
+      [cli.ago(s) for s in (5, 59, 60, 3599, 3600, 7300, 86400, 200000)]
+      == ["just now", "just now", "1 minute ago", "59 minutes ago", "1 hour ago",
+          "2 hours ago", "1 day ago", "2 days ago"])
+
 from mmm_cli import __version__
 check("the changelog names this version",
       f"## [{__version__}]" in (Path(__file__).resolve().parent.parent / "CHANGELOG.md").read_text())

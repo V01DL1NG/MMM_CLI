@@ -5,6 +5,7 @@ import argparse
 import os
 import shutil
 import sys
+import time
 from pathlib import Path
 
 from . import __version__
@@ -17,6 +18,15 @@ OPTIONAL = (
      "no Spotify search, library, likes or playlists"),
     ("nowplaying-cli", lambda c: c["browser"] == "nowplaying", "no browser source"),
 )
+
+
+def ago(seconds: float) -> str:
+    """"5 minutes ago", for how old the saved library is."""
+    for unit, size in (("day", 86400), ("hour", 3600), ("minute", 60)):
+        if seconds >= size:
+            count = int(seconds // size)
+            return f"{count} {unit}{'' if count == 1 else 's'} ago"
+    return "just now"
 
 
 def doctor() -> int:
@@ -32,7 +42,9 @@ def doctor() -> int:
     from .music import Music
     from .spotify import Spotify
     for source in (Spotify(api=False), Music()):
-        print(f"  {source.label} app: {'installed' if source.installed() else 'not installed'}")
+        state = ("not installed" if not source.installed()
+                 else "running" if source.running() else "installed, not running")
+        print(f"  {source.label} app: {state}")
     for tool, needed, without in OPTIONAL:
         found = shutil.which(tool)
         print(f"  {tool}: {'found' if found else 'not found (optional): ' + without}")
@@ -40,6 +52,12 @@ def doctor() -> int:
             problems.append(f"{tool} is needed by this configuration: brew install {tool}")
     if conf["spotify"] == "api" and shutil.which("spotify_player") and not signed_in():
         problems.append("not signed in to Spotify: run: spotify_player authenticate")
+    if conf["spotify"] == "api":
+        from .core import FRESH_FOR, load_fresh
+        at = load_fresh()[0]
+        age = time.time() - at
+        print("  Spotify library: " + ("never fetched" if not at else
+              f"fetched {ago(max(0, age))}" + ("" if age < FRESH_FOR else " (fetched again when the library is next loaded)")))
     for problem in problems:
         print(f"  ! {problem}")
     return 1 if problems else 0
