@@ -111,8 +111,9 @@ to delete; mmm builds it again.
 ## Updating
 
 ```bash
-uv tool upgrade mmm-cli
+./install.sh     # from a checkout; or the curl line in the README
 ```
 
-If you installed a particular tag or used another tool, install again with the new tag. What
+It upgrades the way mmm was installed (`uv`, `pipx` or its venv). `MMM_VERSION=0.7.0` installs a
+particular version. To do it by hand with `uv`: `uv tool upgrade mmm-cli`. What
 changed is in the [changelog](../CHANGELOG.md).

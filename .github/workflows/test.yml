@@ -63,6 +63,7 @@ jobs:
       - run: python tests/test_apps.py
       - run: python tests/test_player.py
       - run: bash tests/test-sp.sh
+      - run: bash tests/test-install.sh
       - run: mmm --version
 
   release:

@@ -26,10 +26,14 @@ mmm doctor     # what is set and found; changes nothing
 mmm
 ```
 
-Tab completion for `mmm` and `mmm sp`: add `eval "$(mmm completions zsh)"` to `~/.zshrc`, after
-`compinit`, or `source <(mmm completions bash)` to `~/.bashrc`.
+Or one script, which installs mmm or upgrades it with `uv`, `pipx` or a venv of its own, and then
+runs `mmm doctor`. Read it first if you like (`--dry-run` shows what it would do):
 
-Without `uv` or `pipx`:
+```bash
+curl -fsSL https://raw.githubusercontent.com/V01DL1NG/MMM_CLI/main/install.sh | bash
+```
+
+Without `uv` or `pipx`, by hand:
 
 ```bash
 python3 -m venv ~/.local/share/mmm/venv
@@ -37,6 +41,9 @@ python3 -m venv ~/.local/share/mmm/venv
 ~/.local/share/mmm/venv/bin/pip install git+https://github.com/V01DL1NG/MMM_CLI
 ~/.local/share/mmm/venv/bin/mmm
 ```
+
+Tab completion for `mmm` and `mmm sp`: add `eval "$(mmm completions zsh)"` to `~/.zshrc`, after
+`compinit`, or `source <(mmm completions bash)` to `~/.bashrc`.
 
 The first time, macOS asks to let your terminal control Spotify or Music. Allow it, or change
 it later under System Settings > Privacy & Security > Automation.

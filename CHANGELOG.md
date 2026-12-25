@@ -2,6 +2,11 @@
 
 All notable changes to mmm. Versions are git tags `vX.Y.Z`.
 
+## [0.8.0] - 2026-12-25
+
+### Added
+- `install.sh` installs mmm, or upgrades it, with `uv`, `pipx` or a venv of its own, then runs `mmm doctor`. `--dry-run` shows what it would do.
+
 ## [0.7.0] - 2026-12-25
 
 ### Added
