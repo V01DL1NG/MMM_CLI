@@ -31,7 +31,7 @@ jobs:
     outputs:
       sha: ${{ steps.pick.outputs.sha }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Raise the patch version
         if: inputs.bump && github.ref == 'refs/heads/main'
         run: |
@@ -50,10 +50,11 @@ jobs:
       matrix:
         python: ["3.9", "3.x"]
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ needs.prepare.outputs.sha }}
-      - uses: actions/setup-python@v7
+          persist-credentials: false   # the tests never push
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: ${{ matrix.python }}
       - run: python -m pip install --upgrade pip
@@ -65,6 +66,7 @@ jobs:
       - run: python tests/test_player.py
       - run: bash tests/test-sp.sh
       - run: bash tests/test-install.sh
+      - run: bash tests/test-open-source.sh
       - run: mmm --version
 
   release:
@@ -74,7 +76,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ needs.prepare.outputs.sha }}
           fetch-depth: 0
@@ -108,7 +110,7 @@ jobs:
       pull-requests: write
     steps:
       - id: meta
-        uses: dependabot/fetch-metadata@v3
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3
       - name: Merge, then release
         if: steps.meta.outputs.package-ecosystem == 'pip' && steps.meta.outputs.update-type == 'version-update:semver-patch'
         env:
