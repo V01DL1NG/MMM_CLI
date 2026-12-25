@@ -60,6 +60,7 @@ jobs:
       - run: python -m pip install .
       - run: python tests/test_core.py
       - run: python tests/test_spotify.py
+      - run: python tests/test_apps.py
       - run: python tests/test_player.py
       - run: bash tests/test-sp.sh
       - run: mmm --version
